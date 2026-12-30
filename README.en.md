@@ -4,13 +4,13 @@
 
 [简体中文](README.md) · English · [English user guide](docs/USER_GUIDE.en.md) · [中文操作手册](docs/USER_GUIDE.zh-CN.md)
 
-![Version](https://img.shields.io/badge/version-3.6.9-blue) [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE) ![Platform](https://img.shields.io/badge/platform-Debian%20%7C%20Ubuntu-informational)
+![Version](https://img.shields.io/badge/version-3.7.5-blue) [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE) ![Platform](https://img.shields.io/badge/platform-Debian%20%7C%20Ubuntu-informational)
 
 [Official project releases and downloads](https://github.com/xlp567/singbox-manager/releases/latest) include source, the standalone manager, installation entries, SHA-256 manifest and Ed25519 signature.
 
 [Known issues and limits](docs/KNOWN_ISSUES.md)
 
-v3.6.1 fixes audit rotation races, missing-segment misclassification, lost BBR recovery records and multicast acceptance. See [guide section 17](docs/USER_GUIDE.en.md#17-v361-boundary-fixes-and-recovery) for compatibility/recovery and the [public summary](reports/PUBLIC_VALIDATION.md) for local validation and publication status.
+**Upgrading to v3.7.5?** Use **30 → 2** to update the manager. To manage this VPS through a node, review **31 → 1** before applying. All node users can reach services available on the VPS's public addresses. [Migration and rollback](docs/USER_GUIDE.en.md#manage-the-vps-through-a-node) · [Validation records](reports/PUBLIC_VALIDATION.md)
 
 ## Quick start
 
@@ -40,7 +40,7 @@ Already installed? Use **menu 30 → 2** or `sbm self-update github`. **Manager 
 | Drafts and paths | Resume, archive or permanently purge drafts; inspect actual paths in menu 29 |
 | Manager delivery | Public GitHub updates, SSH uploads, and manager rollback |
 
-The original 27 menu numbers remain unchanged. Additional entries are **28 protocol discovery**, **29 file locations**, **30 manager updates**, and **31 egress security**. Installing or updating the manager does not change node configurations, restart sing-box, or control 3X-UI / Xray. Node changes and runtime changes are separate confirmed operations.
+The original 27 menu numbers remain unchanged. Additional entries are **28 protocol discovery**, **29 file locations**, **30 manager checks and updates**, and **31 VPS access through a node**. Installing or updating the manager does not change node configurations, restart sing-box, or control 3X-UI / Xray. Node changes and runtime changes are separate confirmed operations.
 
 ## Built-in protocols
 
@@ -56,6 +56,8 @@ sbm status                # Host and service overview
 sbm versions              # Query official runtime releases
 sbm validate              # Compile and check the current configuration
 sbm paths                 # Locate runtime, configuration, drafts and backups
+sbm security status       # Review the egress configuration on disk
+sbm self-update check     # Check release version and manager file digests
 sbm self-update github    # Update the manager
 ```
 
@@ -94,13 +96,13 @@ Publish source, version, documentation and test evidence together; read back the
 
 [MIT](LICENSE) for this manager and original repository code. SagerNet sing-box and other third-party programs retain their own licenses. This is an independent project, not an official SagerNet management tool.
 
-## v3.5.6 security and reliability
+## Managing the VPS through its nodes
 
-New configurations block proxy access to loopback, private/link-local/metadata destinations and the host's interface addresses, including DNS-resolved destinations. After updating an existing manager, separately choose **31 → 1** or run `sbm security apply`. It backs up, asks for confirmation and briefly restarts sing-box. Updating the manager alone preserves existing routes.
+After connecting to a node, use the VPS's public IP for SSH or a public hostname for the 3X-UI panel. Route that traffic through the node in your client. Generated configurations no longer require per-port exceptions. Service authentication and firewall rules still apply. Loopback, private, link-local and metadata destinations remain blocked. Each UDP session is bound to one destination.
 
-v3.6.2 adds separate, off-by-default local SSH and 3X-UI panel exceptions in **31 → 2 / 3**. Each permits one local public IP and one verified TCP port. The panel can also retain its existing HTTPS hostname. See the [guide](docs/USER_GUIDE.en.md#local-ssh-and-3x-ui-management-exceptions).
+Existing nodes keep their routes until you confirm **31 → 1**, run and confirm `sbm security apply`, or commit a node configuration. Review the redacted node changes before confirming. Applying the configuration takes a backup and briefly restarts sing-box.
 
-v3.6.3 closes a UDP gap in the egress policy: earlier rules checked only the first packet of a UDP session, so later packets could reach UDP ports on the host or private networks. After updating the manager on a protected host, run **31 → 1** or `sbm security apply` once more. One UDP session then reaches one destination; see the [guide](docs/USER_GUIDE.en.md#udp-session-binding-v363).
+## Security and recovery
 
 Corrupt audit records warn without blocking operations; `sbm audit repair` preserves the original and links a new chain. Runtime backups are deduplicated; successful transactions retain the latest 10 automatic snapshots, while manual and legacy backups remain. Installation and updates use the latest formal Release, a pinned Ed25519 public key and static checks before consent. See [guide section 12](docs/USER_GUIDE.en.md#12-v356-security-and-reliability) for signature and first-install trust boundaries.
 

@@ -193,6 +193,68 @@ def runtime_copy_libraries(binary,destination,library_dir=None):
             if p.resolve()!=target.resolve():shutil.copyfile(p,target)
             os.chmod(target,0o600)
 
+def _preview_nodes(path):
+    """Index by stable ID. Keep list positions for the operator, never print IDs."""
+    path = pathlib.Path(path)
+    if path.is_symlink() or not path.is_file():
+        fail('节点清单文件缺失或路径异常')
+    data = json.loads(path.read_text())
+    if not isinstance(data, dict) or not isinstance(data.get('nodes'), list):
+        fail('节点清单格式无效')
+    result = {}
+    for position, node in enumerate(data['nodes'], 1):
+        if not isinstance(node, dict) or type(node.get('enabled')) is not bool:
+            fail('节点状态无效')
+        key = node.get('id')
+        if not isinstance(key, str) or not key or key in result:
+            fail('节点标识缺失或重复')
+        result[key] = (position, node)
+    return result
+
+
+def publish_preview(before_path, candidate_path):
+    """Describe only node changes. Configurations and credentials stay on disk."""
+    try:
+        after = _preview_nodes(candidate_path)
+    except (OSError, ValueError):
+        raise ValueError('待发布节点清单无法核对，请检查草稿') from None
+    enabled = sum(node['enabled'] for _, node in after.values())
+    lines = [f'节点发布预览（发布后启用 {enabled} / 共 {len(after)}）']
+    try:
+        before = _preview_nodes(before_path)
+    except (OSError, ValueError):
+        # A first install, legacy migration or reinitialization may lack a
+        # usable model. Never claim all existing nodes are new in that case.
+        lines.append('原管理数据缺失或无效，无法对比原节点。')
+        for position, node in after.values():
+            lines.append(f"  待发布第 {position} 项：{'启用' if node['enabled'] else '停用'}")
+        return '\n'.join(lines)
+
+    for key, (position, old) in before.items():
+        if key not in after:
+            lines.append(f'  删除原第 {position} 项')
+            continue
+        new_position, new = after[key]
+        changes = []
+        if old['enabled'] != new['enabled']:
+            changes.append('启用' if new['enabled'] else '停用')
+        # Never display a field name or value, including custom parameters.
+        previous = dict(old, enabled=new['enabled'])
+        if json.dumps(previous, sort_keys=True) != json.dumps(new, sort_keys=True):
+            changes.append('修改')
+        if changes:
+            label = f'原第 {position} 项'
+            if new_position != position:
+                label += f'（发布后第 {new_position} 项）'
+            lines.append('  ' + '、'.join(changes) + label)
+    for key, (position, new) in after.items():
+        if key not in before:
+            lines.append(f"  新增第 {position} 项（{'启用' if new['enabled'] else '停用'}）")
+    if len(lines) == 1:
+        lines.append('节点无变更。')
+    return '\n'.join(lines)
+
+
 def draft_summary(path):
     p=pathlib.Path(path)
     if p.is_symlink():fail('草稿不得为符号链接')

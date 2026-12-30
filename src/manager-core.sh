@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# singbox-manager v3.6.9 - transactional core and independent protocol adapters
+# singbox-manager v3.7.5 - transactional core and independent protocol adapters
 # Single-file distribution: Bash service/transaction layer + bundled modular Python config engine.
 # Official APT provides the base service; verified official release binaries are staged
 # independently so changing runtime versions can be rolled back without downgrading dpkg.
@@ -15,7 +15,7 @@ DROP=/etc/systemd/system/sing-box.service.d/90-singbox-manager.conf
 EXPORTS=$STATE/exports
 DATA=/var/lib/sing-box
 # Not VERSION: sourcing /etc/os-release in require_host would overwrite it.
-SBM_VERSION=3.6.9
+SBM_VERSION=3.7.5
 SHORTCUT=/usr/local/bin/sbm
 # Used by service.sh bundled below; tests redirect them.
 # shellcheck disable=SC2034
@@ -102,40 +102,23 @@ audit_record() {
     return 0
 }
 setup_tmp() {
-    TMP=$(mktemp -d "$STATE/tmp.XXXXXX")
+    TMP=$(mktemp -d "$STATE/tmp.XXXXXX") || return 1
     emit_engine >"$TMP/engine.pyz"
 }
+require_no_draft() {
+    [[ ! -e $STATE/draft.json && ! -L $STATE/draft.json ]] ||
+        die '有未提交草稿；请先用菜单 22 继续、归档或清理，避免覆盖。'
+}
 security_action() {
-    local mode=${1:-menu} choice kind='' operation='' address='' port='' domain='' default_ip='' default_port='' changed
+    local mode=${1:-menu} choice changed
     require_managed
     if [[ $mode == menu ]]; then
         engine security-status "$CONF/manager.json" "$CONF/config.json"
-        say '1  应用 / 刷新保护（保留管理例外）'
-        say '2  允许通过节点 SSH 管理本机    3  允许访问本机 3X-UI 面板'
-        say '4  撤销 SSH 例外               5  撤销 3X-UI 面板例外'
-        say '6  撤销全部管理例外'
+        say '1  迁移旧出口配置（先备份，应用时短暂重启 sing-box）'
         say '0  返回'
-        menu_read_choice choice '选择: ' '^[0-6]$' || return 0
-        case $choice in
-            1) mode=apply;;
-            2|3)
-                kind=ssh; [[ $choice != 3 ]] || kind=panel
-                operation=allow;mode=management
-                read -r _ _ default_ip default_port _ <<<"${SSH_CONNECTION:-}"
-                [[ $kind == ssh ]] || default_port=''
-                read_field address "本机网卡公网 IP${default_ip:+ [$default_ip]}（/cancel 取消）: "
-                address=${address:-$default_ip}; [[ -n $address ]] || cancel_action
-                read_field port "服务 TCP 端口${default_port:+ [$default_port]}（/cancel 取消）: "
-                port=${port:-$default_port}; [[ -n $port ]] || cancel_action
-                if [[ $kind == panel ]]; then
-                    read_field domain '面板完整域名（HTTPS 可填写；直接用 IP 则留空；/cancel 取消）: '
-                fi
-                ;;
-            4|5|6)
-                case $choice in 4) kind=ssh;; 5) kind=panel;; 6) kind=all;; esac
-                operation=revoke;mode=management;;
-            0) menu_back; return 0;;
-        esac
+        menu_read_choice choice '选择: ' '^[01]$' || return 0
+        if [[ $choice == 0 ]]; then menu_back; return 0; fi
+        mode=apply
     fi
     if [[ $mode == status ]]; then engine security-status "$CONF/manager.json" "$CONF/config.json" "${2:-}";return;fi
     if [[ $mode == public-ip ]]; then
@@ -150,21 +133,15 @@ security_action() {
         esac
         return
     fi
-    if [[ $mode == ssh || $mode == panel || $mode == all ]]; then
-        kind=$mode;operation=${2:-};address=${3:-};port=${4:-};domain=${5:-};mode=management
-    fi
-    [[ $mode == apply || $mode == management ]] || die '出口安全操作无效。'
-    [[ ! -e $STATE/draft.json && ! -L $STATE/draft.json ]] || die '有未提交草稿；请先用菜单 22 继续、归档或清理，再应用安全策略。'
+    [[ $mode == apply ]] || die '旧的逐端口例外已取消，请用菜单 31 查看本机访问状态。'
+    require_no_draft
     prepare_model
-    if [[ $mode == management ]]; then
-        changed=$(engine security-management "$TMP/model.json" "$kind" "$operation" "$address" "$port" "$domain") || return 1
-        if [[ $changed == unchanged ]]; then say '管理例外没有变化。';return 0;fi
-        say '本次修改只应用于 sing-box 出口；生效前会备份并确认，sing-box 将短暂重启。'
-        if [[ $operation == allow ]]; then
-            say "将放行本机 $address TCP/$port${domain:+（仅额外匹配域名 $domain）}。所有使用这些节点的客户端都能连接此端口，仍须通过服务自身登录验证。"
-        else say '将撤销所选管理例外，恢复对这些本机端口的拦截。';fi
-    else say '刷新本机、内网、链路本地和元数据地址保护；现有管理例外及节点凭据保持不变。';fi
-    apply_draft "$(active_binary)"
+    changed=$(engine security-migrate "$TMP/model.json" "$CONF/config.json") || return 1
+    if [[ $changed == current ]]; then
+        say '已使用新版出口配置，无需重启。'
+        return 0
+    fi
+    apply_draft "$(active_binary)" preserve egress
 }
 require_host() {
     (( BASH_VERSINFO[0] >= 4 )) || die '需要 Bash 4+，请在 Debian/Ubuntu VPS 上执行。'
@@ -229,15 +206,19 @@ prepare_model() {
     fi
 }
 apply_draft() {
-    local candidate=$1 mode=${2:-preserve} net p
+    local candidate=$1 mode=${2:-preserve} change=${3:-nodes} net p approved
     engine draft-save "$TMP/model.json" "$STATE/draft.json" "$CONF" "$mode"
     say '本次草稿已保存；若取消或检查失败，可用菜单 22 继续。'
     engine compatibility "$TMP/model.json" "$candidate"
-    engine netcheck "$TMP/model.json"
+    # An egress-only migration preserves the existing listeners and DNS settings.
+    if [[ $change != egress ]]; then engine netcheck "$TMP/model.json"; fi
     engine compile-checked "$TMP/model.json" "$candidate" "$TMP/config.json"
     engine export "$TMP/model.json" "$TMP/exports"
     engine preflight "$TMP/model.json"
     firewall_info
+    engine publish-preview "$CONF/manager.json" "$TMP/model.json"
+    say '本机公网访问：所有节点用户可连接本机公网地址及域名上的可达服务，仍需登录；内网、回环与元数据受保护。'
+    approved=$(sha256sum "$STATE/draft.json" "$TMP/model.json" "$TMP/config.json" "$candidate") || return 1
     if ! confirm '已核对节点/防火墙并同意所选 ACME CA 条款；应用此次变更（服务短暂重启）'; then
         say '节点尚未部署；草稿和凭据已保存，选择菜单 22 可继续。'
         return 0
@@ -245,7 +226,9 @@ apply_draft() {
     # A human/another tool may edit files while the final confirmation is open.
     # Recheck the saved base before stopping any service.
     engine draft-load "$STATE/draft.json" "$CONF" "$TMP/checked-model.json"
-    engine security-management-check "$TMP/model.json"
+    [[ ! -L $STATE/draft.json && $approved == "$(sha256sum "$STATE/draft.json" "$TMP/model.json" "$TMP/config.json" "$candidate")" ]] ||
+        die '确认期间草稿、候选配置或运行程序已变化，请重新核对。'
+    engine preflight "$TMP/model.json"
     begin_transaction
     systemctl stop sing-box
     engine ports "$TMP/model.json" >"$TMP/ports"
@@ -284,11 +267,10 @@ apply_draft() {
     commit_transaction
     rm -f "$STATE/draft.json"
     say '变更已保存；证书签发和公网连通性请用“诊断”及客户端复测。'
-    cat "$EXPORTS/client-info.txt"
-    show_qr
-    say "客户端资料目录：$EXPORTS"
+    say "客户端资料已更新：$EXPORTS（菜单 9 查看凭据和二维码）"
 }
 initialize() {
+    require_no_draft
     confirm '初始化/安装服务并添加节点（已有节点将保留）' || return 0
     dependencies
     stage_version
@@ -298,6 +280,7 @@ initialize() {
     apply_draft "$CANDIDATE" start
 }
 reinitialize() {
+    require_no_draft
     managed_unit_check
     say '此入口会先备份当前配置和运行程序，再创建全新的节点草稿。'
     say '现有配置不会自动合并；只有最后确认提交后才切换服务，旧节点将由新节点替代。'
@@ -426,6 +409,7 @@ list_action() {
     fi
 }
 edit_nodes() {
+    require_no_draft
     local operation=$1 binary
     binary=$(active_binary) || die '请先初始化安装。'
     require_managed
@@ -434,6 +418,7 @@ edit_nodes() {
     apply_draft "$binary"
 }
 change_version() {
+    require_no_draft
     require_managed
     prepare_model
     stage_version skip-same
@@ -569,13 +554,21 @@ prune_action() {
 install_shortcut() {
     engine manager-update shortcut "$STATE" "$TMP" "$SBM_VERSION" /root "$SHORTCUT"
 }
+menu_summary() (
+    # A redraw is outside action(). Use the bundled compiler without dispatching
+    # another action, running recovery, or reusing a previous action's files.
+    local TMP
+    trap '[[ -z ${TMP:-} ]] || rm -rf -- "$TMP"' EXIT
+    setup_tmp || exit 1
+    engine menu-summary "$CONF"
+)
 status_line() {
     local state ver='' nodes='-' b extra=''
     state=$(systemctl is-active sing-box 2>/dev/null) || true
     case $state in active) state='运行中';; inactive) state='已停止';; failed) state='失败';; '') state='未知';; esac
     if b=$(active_binary 2>/dev/null); then ver=$("$b" version 2>/dev/null | awk 'NR==1 {print $3}'); else ver='未安装'; fi
-    if [[ -f $CONF/manager.json ]] && command -v python3 >/dev/null; then
-        nodes=$(python3 -c 'import json,sys; n=json.load(open(sys.argv[1]))["nodes"]; print("%d/%d" % (sum(x["enabled"] for x in n), len(n)))' "$CONF/manager.json" 2>/dev/null) || nodes='?'
+    if [[ -f $CONF/manager.json ]]; then
+        nodes=$(menu_summary 2>/dev/null) || nodes='?｜出口配置：无法核验（12）'
     fi
     [[ ! -f $STATE/draft.json ]] || extra='｜有未提交草稿（22）'
     [[ ! -f $STATE/pending ]] || extra+='｜有未完成事务'
@@ -611,9 +604,7 @@ singbox-manager v$SBM_VERSION
   module-test [all|协议] [--json]，离线模块配置自检
   runtime     查看实际运行程序的版本和构建能力，可加 --json
   audit       校验本地审计链，可加 --json；repair 确认后隔离损坏文件并开新链
-  security    出口安全：status [--json] / apply（备份后应用，重启 sing-box）
-              ssh allow <公网IP> <端口> / ssh revoke
-              panel allow <公网IP> <端口> [完整域名] / panel revoke / all revoke
+  security    本机公网访问：status [--json] / apply（迁移旧配置时备份、重启 sing-box）
               public-ip show|add|remove|clear：确认 NAT / 浮动 IP 的本机公网地址
   version     显示脚本版本
   help        显示本帮助
@@ -723,15 +714,7 @@ main() {
         case ${2:-menu} in
             menu|apply) (( $#<=2 )) || die '出口安全参数过多。';;
             status) (( $#<=3 )) || die '参数过多。'; [[ -z ${3:-} || ${3:-} == --json ]] || die '仅支持 --json。';;
-            ssh|panel|all)
-                case ${3:-} in
-                    allow)
-                        if [[ $2 == ssh ]]; then (( $#==5 )) || die '用法：sbm security ssh allow <公网IP> <端口>'
-                        elif [[ $2 == panel ]]; then (( $#==5 || $#==6 )) || die '用法：sbm security panel allow <公网IP> <端口> [完整域名]'
-                        else die 'all 仅支持 revoke。';fi;;
-                    revoke) (( $#==3 )) || die '撤销操作不接受额外参数。';;
-                    *) die '管理例外仅支持 allow / revoke。';;
-                esac;;
+            ssh|panel|all) die '逐端口例外已取消。请用 sbm security status 查看，旧配置可用 sbm security apply 迁移。';;
             public-ip)
                 case ${3:-show} in
                     show|clear) (( $#<=3 )) || die '参数过多。';;
@@ -868,8 +851,8 @@ main() {
 26 服务器概况        27 开启 / 关闭 BBR
 28 官方协议自动发现 / 参数表单 / 模块管理
 29 文件目录：运行程序 / 配置 / 草稿 / 备份 / 日志
-30 管理脚本升级：SSH 上传 / GitHub 拉取 / 回退
-31 出口安全：状态 / 阻止本机与内网 / 刷新地址
+30 管理脚本：检查更新 / SSH 上传 / GitHub 拉取 / 回退
+31 本机公网访问：SSH / 面板 / 迁移旧出口配置
 0  退出
 MENU
         say '扩展命令：protocols / compat / validate / module-test / runtime / audit（菜单序号保持不变）'

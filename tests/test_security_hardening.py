@@ -19,7 +19,6 @@ class EgressPolicy(unittest.TestCase):
         sample=model();rules=engine.compile_config(sample)['route']
         for node in sample['nodes']:
             m=copy.deepcopy(sample);m['nodes']=[node]
-            # Own server address is the same for these fixtures.
             self.assertEqual(engine.compile_config(m)['route'],rules)
 
     def test_resolve_before_address_filter_and_fail_closed(self):
@@ -34,15 +33,19 @@ class EgressPolicy(unittest.TestCase):
         for cidr in ['127.0.0.0/8','::1/128','169.254.0.0/16','fe80::/10','10.0.0.0/8','172.16.0.0/12','192.168.0.0/16','fc00::/7','100.64.0.0/10','::ffff:0:0/96']:
             self.assertIn(cidr,ranges)
 
-    def test_local_interface_snapshot_is_host_exact_not_network_wide(self):
+    def test_public_addresses_are_excluded_from_both_denial_rules(self):
         m=model();network_policy.stamp(m,['192.0.2.10','2001:db8::10'])
-        ranges=engine.compile_config(m)['route']['rules'][0]['ip_cidr']
-        self.assertIn('192.0.2.10/32',ranges);self.assertIn('2001:db8::10/128',ranges)
-        self.assertNotIn('192.0.2.0/24',ranges)
+        rules=engine.compile_config(m)['route']['rules']
+        for index in (0, 3):
+            self.assertTrue(rules[index]['ip_is_private'])
+            self.assertEqual(rules[index]['ip_cidr'], list(network_policy.NON_PUBLIC))
+            self.assertEqual(rules[index]['action'], 'reject')
+        self.assertNotIn('domain', rules[1])
 
     def test_legacy_config_is_recognized_but_custom_rules_are_not(self):
         m=model();legacy=legacy_engine().compile_config(m);compiled=engine.compile_config(m)
         self.assertTrue(network_policy.matches(m,legacy,compiled))
+        self.assertEqual(network_policy.status(m,legacy,compiled)['state'],'legacy')
         modified=copy.deepcopy(legacy);modified['route']['rules']=[]
         self.assertFalse(network_policy.matches(m,modified,compiled))
 

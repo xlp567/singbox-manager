@@ -1,5 +1,25 @@
 # Changelog / 更新记录
 
+## v3.7.5
+
+### 中文
+
+- 连接节点后，可通过本机公网 IP 或解析到公网地址的域名访问 SSH、面板及其他可达服务，无需逐端口登记例外。**所有持有节点凭据的人都可能访问这些端口。** 迁移前请检查防火墙、管理服务认证和节点分享范围。内网、回环、链路本地及元数据拦截和 UDP 目的地绑定保留。
+- 菜单 31 可识别旧模板并单独迁移。主菜单和概况提示磁盘配置状态。无变更时不重启，无法匹配的手工配置不自动覆盖。
+- 发布节点前按序号预览增删改和启停，确认后再次核对草稿、配置、核心和端口。已有草稿请先用菜单 22 处理。成功后用菜单 9 查看凭据或二维码。
+- 菜单 30 → 5 将本机两份脚本分别与同版本签名正式版核对。另改善证书已过期和 Reality 目标未协商 HTTP 协议时的提示。
+
+**升级**　先用菜单 30 → 2 升级管理器。此步不改节点，不重启核心。已有服务器如需直接管理本机，请在核对访问范围后使用菜单 31 → 1 或 `sbm security apply`。这一步会创建备份并短暂重启 sing-box，后续正常发布节点也会采用新规则。需要回退配置时用菜单 19 恢复迁移前备份。管理器回退与配置恢复是两个操作。
+
+### English
+
+- Reach services on the VPS through a node using its public address or a name resolving to it. Per-port exceptions are retired. **Every node user can attempt to connect to reachable public services.** Check authentication, firewall rules and who holds credentials before migration. Private, loopback, link-local and metadata destinations remain blocked. UDP sessions stay bound to their first destination.
+- Menu 31 recognizes historical templates and migrates them separately. The dashboard and menu report on-disk state. Reapplying the current policy skips the restart. Unrecognized edits are rejected.
+- Review node changes by position before applying. The manager rechecks the draft, configuration, runtime and ports after confirmation. Resolve pending drafts in menu 22. Open menu 9 to view credentials or QR codes.
+- Menu 30 → 5 compares each installed copy with the signed release when versions match. Expired certificates and Reality targets without negotiated HTTP ALPN now have clearer diagnostics.
+
+**Upgrade**　Use 30 → 2 to update the manager without changing nodes or restarting the runtime. To migrate existing hosts, review the exposure and use 31 → 1 or `sbm security apply`. This creates a backup and briefly restarts sing-box. Subsequent node deployments also use the new policy. Restore the pre-migration backup in menu 19 to revert the configuration. Rolling back the manager is separate.
+
 ## v3.6.9
 
 SSH 上传前在本机确认。取消、完成安装和副本已一致分别显示结果。安装后核对远端回执与两个脚本摘要。菜单 19 的仅校验、菜单 30 的检查更新及 `sbm self-update check` 在检查入口遇到待恢复事务时提示并退出，普通启动保留自动恢复。

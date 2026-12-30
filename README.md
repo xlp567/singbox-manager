@@ -4,13 +4,13 @@
 
 简体中文 · [English](README.en.md) · [中文操作手册](docs/USER_GUIDE.zh-CN.md) · [English guide](docs/USER_GUIDE.en.md)
 
-![Version](https://img.shields.io/badge/version-3.6.9-blue) [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE) ![Platform](https://img.shields.io/badge/platform-Debian%20%7C%20Ubuntu-informational)
+![Version](https://img.shields.io/badge/version-3.7.5-blue) [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE) ![Platform](https://img.shields.io/badge/platform-Debian%20%7C%20Ubuntu-informational)
 
 [正式版本与下载附件](https://github.com/xlp567/singbox-manager/releases/latest)：包含完整源码包、独立管理脚本、安装入口、SHA-256 清单及 Ed25519 签名。
 
 [已知问题与使用限制](docs/KNOWN_ISSUES.md)
 
-v3.6.1 修复审计并发轮转、缺段误判、BBR 恢复失败丢失记录及组播地址误收；兼容和恢复方法见[手册第 17 节](docs/USER_GUIDE.zh-CN.md#17-v361-边界修复与故障处理)。本地验证与发布状态见[公开摘要](reports/PUBLIC_VALIDATION.md)。
+**升级到 v3.7.5** 时，先用 **30 → 2** 更新管理器。需要通过节点管理这台 VPS 时，再查看 **31 → 1** 的应用提示。新规则允许所有节点用户连接这台 VPS 公网地址上可达的服务。[迁移和回退说明](docs/USER_GUIDE.zh-CN.md#通过节点管理本机) · [验证记录](reports/PUBLIC_VALIDATION.md)
 
 ## 快速开始
 
@@ -40,7 +40,7 @@ bash <(curl -fsSL https://github.com/xlp567/singbox-manager/releases/latest/down
 | 草稿和文件 | 草稿继续 / 归档 / 永久删除；菜单 29 查看实际路径 |
 | 管理器升级 | GitHub 拉取、SSH 上传安装、历史脚本回退 |
 
-原 27 项菜单保持编号，新增 **28 协议发现**、**29 文件目录**、**30 管理器升级**、**31 出口安全策略**。管理器安装和自升级不修改节点配置、不重启 sing-box，也不控制 3X-UI / Xray。创建节点、切换核心或修改服务配置是单独确认的操作。
+原 27 项菜单保持编号，新增 **28 协议发现**、**29 文件目录**、**30 管理器检查与升级**、**31 通过节点管理本机**。管理器安装和自升级不修改节点配置、不重启 sing-box，也不控制 3X-UI / Xray。创建节点、切换核心或修改服务配置是单独确认的操作。
 
 ## 内置协议
 
@@ -56,6 +56,8 @@ sbm status                # 服务器与服务概况
 sbm versions              # 查询官方核心版本
 sbm validate              # 编译并检查当前配置
 sbm paths                 # 运行文件、配置、草稿、备份位置
+sbm security status       # 查看磁盘中的出口配置
+sbm self-update check     # 检查正式版和管理器文件摘要
 sbm self-update github    # 更新管理器
 ```
 
@@ -95,13 +97,13 @@ python3 tools/package.py   # 打包完整源码、文档和已发布的验证记
 
 [MIT](LICENSE)。本许可证适用于管理器及本仓库原创代码；SagerNet sing-box 和其他第三方程序遵循各自许可证。本项目不是 SagerNet 官方管理工具。
 
-## v3.5.6 安全与可靠性修复
+## 通过节点管理本机
 
-新配置统一阻止代理访问回环、私网、链路本地、元数据服务和本机接口地址；域名先解析再检查。已有配置升级管理器后，需另选 **31 → 1** 或执行 `sbm security apply`，备份、确认并短暂重启 sing-box 后才生效。仅更新管理器不会改变现有路由。
+连接节点后，可用 VPS 的公网 IP 登录 SSH，或通过解析到公网地址的域名打开 3X-UI 面板。客户端须将相应流量交给节点。无需逐个添加端口例外，服务登录验证和防火墙规则仍生效。回环、私网、链路本地和元数据地址继续受限，每个 UDP 会话只连接一个目的地。
 
-v3.6.2 在菜单 **31 → 2 / 3** 分别提供本机 SSH 和 3X-UI 面板例外。每项只放行一个本机公网 IP 和一个已核对的 TCP 端口，默认关闭；面板可额外填写原有 HTTPS 域名。使用方法及限制见[中文手册](docs/USER_GUIDE.zh-CN.md#本机-ssh-和-3x-ui-管理例外)。
+已有节点保留原路由，直到你确认 **31 → 1**、执行并确认 `sbm security apply`，或提交下一次节点配置。提交前可核对脱敏的节点变更预览。应用配置会先备份，再短暂重启 sing-box。
 
-v3.6.3 修复出口保护的 UDP 缺口：旧规则只检查 UDP 会话的首个数据包，同一会话的后续数据包可到达本机或内网的 UDP 端口。已应用保护的服务器升级管理器后，需再执行一次 **31 → 1** 或 `sbm security apply` 才生效。此后一个 UDP 会话只能发往一个目的地，详见[中文手册](docs/USER_GUIDE.zh-CN.md#udp-会话绑定v363)。
+## 安全与恢复
 
 审计损坏改为警告，可用 `sbm audit repair` 保留原文件并续接新链；运行程序备份按摘要去重，成功事务自动保留最近 10 份自动快照，手动及旧版备份保留。安装和升级只接受最新正式 Release 的固定公钥签名，确认前只做静态检查。签名、首次安装信任边界与 SSH 上传说明见[手册第 12 节](docs/USER_GUIDE.zh-CN.md#12-v356-安全与可靠性)。
 

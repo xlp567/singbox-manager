@@ -38,7 +38,13 @@ Interactive results (node lists, client exports, diagnostics and other actions) 
 
 Use **2** to list nodes, **3** to add, **4** to edit, **5** to enable/disable, **6** to remove, and **7** to rotate credentials. Use **9** to export client configurations and QR codes, then import a compatible format into your client and perform an actual connection test.
 
-Edits are staged as drafts. Official sing-box checks the compiled configuration before applying it. A running service does not prove public connectivity: verify DNS, certificates, cloud/host firewalls, protocol support and the network path.
+Edits are staged as drafts. Official sing-box checks the compiled configuration before applying it. Review additions, removals, edits, enabled or disabled nodes, and the total enabled count before confirming. The preview identifies nodes by position and omits names, addresses, ports and credentials. On first install or if the previous manager data is invalid, it reports that a comparison is unavailable and shows the proposed state of each node. If a change looks unexpected, enter `no` and review the draft in **22**.
+
+Resolve a pending draft in **22** before starting another edit. A conflict in the draft, existing configuration, candidate runtime or port availability during confirmation stops deployment. After publishing, open **9** to view credentials. Links and QR codes are no longer printed automatically.
+
+For expired certificates, check ACME logs, DNS and challenge ports, renew with your provider and verify with a real client. Keep certificate verification enabled. Some runtimes fail the Reality handshake if the target does not negotiate an HTTP protocol via ALPN. Prefer an HTTP/2 target.
+
+After applying, test an actual client connection. If the service runs but the client cannot connect, check DNS, certificates, cloud and host firewalls, protocol support and the network path.
 
 ## 4. Drafts, cleanup and paths
 
@@ -60,6 +66,8 @@ Menu **24** previews old backup/runtime cleanup. Menu **29** or `sbm paths` show
 Exports, QR codes, drafts and backups may contain credentials. Keep them private. Editing generated `config.json` by hand triggers external-change protection.
 
 ## 5. Update the manager or runtime
+
+Use **30 → 5** or `sbm self-update check` to check the latest signed release online. When versions match, the manager compares the installed script and the `sbm` shortcut individually against the signed SHA-256 digest. Two identical copies can both differ from the release. When versions differ, the check compares the two local copies with each other and reports that the installed version has not been verified against its own signed release. This check does not install files.
 
 **Manager: 30 → 2**, or `sbm self-update github`. The latest formal Release is read anonymously first. The updater verifies its pinned-key signature, manifest and checksums, statically previews the version, then asks for consent before backing up/replacing the manager without restarting the proxy. Exit the old menu before using the new `sbm`. Use **30 → 3** for manager rollback, **30 → 1** for signed files uploaded through SSH, and **30 → 4** for private-repository credentials. Legacy branch settings migrate to the stable Release channel; main is no longer followed.
 
@@ -88,7 +96,7 @@ Menu **23** backs up before reinitializing an incomplete installation or externa
 | 24 | Clean old backups/runtimes | 25 | Install shortcut |
 | 26 | Host overview | 27 | BBR switch, host-wide TCP settings |
 | 28 | Protocol discovery/modules | 29 | File locations |
-| 30 | Manager update/rollback | 31 | Egress security |
+| 30 | Manager checks, updates and rollback | 31 | VPS access and egress migration |
 | 0 | Exit | | |
 
 ## 8. CLI and protocol extensions
@@ -193,39 +201,27 @@ Run `bash tools/test.sh` and `python3 tools/package.py` after building. The publ
 
 ## 12. v3.5.6 security and reliability
 
-### Egress policy and migration
+### Manage the VPS through a node
 
-Generated configurations reject loopback, private, link-local, metadata, multicast, local-interface and node-self destinations. Domains are resolved with the system resolver before checking all results; mixed public/private answers and failed resolution are rejected. See official [rule actions](https://sing-box.sagernet.org/configuration/route/rule_action/) and [address matching](https://sing-box.sagernet.org/configuration/route/rule/).
+Starting with v3.7.5, connect to a node and use **the VPS public IP or a hostname resolving to public addresses** to reach the same VPS. Use your existing SSH port and login method or your usual 3X-UI panel URL and account. Route this traffic through the node in your client. Check the client's routing if it normally bypasses the proxy for the node's server address.
 
-After updating the manager, run `sbm security status`, then **31 → 1** or `sbm security apply`. Only this separately confirmed transaction changes live routes, with a backup and brief sing-box restart. Node credentials and client exports remain compatible. Only an exact historical generated configuration is recognized for migration; unknown edits still block overwriting. Stripping an applied policy triggers external-change protection.
+**Every user of these nodes** can attempt to reach any accessible service port on the VPS's public addresses, including SSH, the panel and other services. Firewall rules, listening addresses and login requirements still apply. Services bound only to loopback or private addresses remain inaccessible through the node. Hostnames follow DNS after migration, including panel names previously pinned to an IP by an exception.
+
+### Migrate existing egress settings
+
+1. Update the manager with **30 → 2**, exit the old menu and run `sbm` again. The main menu, server overview, **31** and `sbm security status` report the configuration on disk. A manager update alone leaves the running routes in place.
+2. Resolve any existing draft in **22**. Choose **31 → 1** or run `sbm security apply`, review the effects and confirm. If the current rules are already in place, the command reports this and exits without restarting sing-box. The next confirmed node configuration also migrates the old rules. Automatic migration requires an exact match to a recognized template. Manual edits block overwriting.
+3. The manager backs up the current configuration, briefly restarts sing-box and checks service health and node listeners. It attempts a rollback on failure. After applying, test SSH and the panel through your client. To return to an older manager, first restore the pre-migration configuration and runtime with **19**, then roll back the manager with **30 → 3**.
+
+The per-port SSH and panel exception menus and CLI commands have been retired. NAT and floating-IP hosts can still use `sbm security public-ip` for node address checks, as described in section 16. The list is used only for those checks.
+
+### Remaining egress restrictions
+
+The rules still reject loopback, private, link-local, cloud metadata and multicast addresses. The system resolver resolves hostnames before a further destination check. Failed resolution and answers containing private addresses are blocked. Transition prefixes such as NAT64, 6to4 and Teredo are also restricted. [Official rule actions](https://sing-box.sagernet.org/configuration/route/rule_action/) · [Address matching](https://sing-box.sagernet.org/configuration/route/rule/)
 
 ### UDP session binding (v3.6.3)
 
-sing-box matches route rules on the first packet of a UDP session only. With rules generated by v3.6.2 and earlier, later packets of an admitted session could address UDP ports on loopback, private or host addresses; TCP was not affected. From v3.6.3 the allow rule sets `udp_connect`: each UDP session is connected to the destination that passed the checks, and packets for any other destination are not delivered.
-
-After updating the manager on a host that already applied the older rules, `sbm security status` reports that older rules are running. Choose **31 → 1** or run `sbm security apply`; it backs up, asks for confirmation and briefly restarts sing-box. Any later node change also writes the new rules. Until then node changes, backups and restores keep working and management exceptions stay as they are.
-
-The cost is that one UDP session talks to one destination. Single-destination uses such as most DNS queries and QUIC / HTTP3 are normally unaffected; applications relying on full-cone NAT (some game networking, P2P, STUN / WebRTC hole punching) may fail to connect. There is no option to disable the binding. Before rolling back to manager v3.6.2 or earlier after applying the new rules, restore the pre-apply backup through menu 19; older managers do not recognize the new policy marker.
-
-### Local SSH and 3X-UI management exceptions
-
-For personal nodes, use **31 → 2** for SSH and **31 → 3** for the 3X-UI panel. Each needs a public IP assigned to the host interface and the service's current TCP listener port. The manager checks listener ownership. Use the enrolled IP for SSH. The panel may additionally use its existing exact HTTPS hostname, pinned to the verified IP while preserving normal TLS and certificate validation. Configure the client to send that traffic through the node.
-
-Both exceptions are off by default. Any client that can use the manager's nodes can reach the enabled port, subject to the service's own authentication. Other local ports, UDP, private networks, loopback and metadata remain blocked. The feature supports direct SSH and `x-ui` listeners on the host's public address; an off-interface NAT address, a loopback-only panel or a reverse-proxy listener does not qualify.
-
-Use **31 → 4 / 5** to revoke one exception, **31 → 6** to revoke both, or **31 → 1** to refresh and recheck the existing exceptions. Applying changes asks for confirmation, takes a backup and briefly restarts sing-box. Revoke an exception before changing its IP, listener port or service ownership. Revoke both before rolling back to manager v3.6.1 or earlier, which does not recognize the new field.
-
-```bash
-sbm security ssh allow <public-IP> <port>
-sbm security panel allow <public-IP> <port> [exact-hostname]
-sbm security ssh revoke
-sbm security panel revoke
-sbm security all revoke
-```
-
-Local addresses are captured during application; apply again after interface IP changes. This is proxy egress policy, not a host firewall, and does not change SSH, 3X-UI or Xray. NAT64, 6to4 and Teredo prefixes are rejected; networks relying on these need a separate policy design. Ordinary forms do not offer disabling protection.
-
-An existing unfinished draft blocks security application rather than being overwritten; resume, archive or purge it through menu 22 first.
+The `udp_connect` option binds each UDP session to the destination approved for its first packet. Later packets cannot switch to another address or port. This supports most single-destination DNS and QUIC / HTTP3 traffic. Games, P2P and WebRTC hole punching that rely on full-cone NAT may be affected. The migration above also updates older rules without UDP binding.
 
 ### Damaged audit log
 
@@ -306,9 +302,9 @@ If the older entry reports `File or stream is not seekable` after signature veri
 
 ## v3.6.8
 
-Enter `v` in menu 19 to verify all completed backups. Legacy backups without hashes are reported separately. Menu **30 → 5** or `sbm self-update check` shows the signed stable release and both installed file digests. Menu 25 verifies the installed copy against its matching signed release online before repairing the shortcut. Use menu 30 for version changes. SSH uploads are verified and confirmed by the installed manager.
+Enter `v` in menu 19 to verify all completed backups. Legacy backups without hashes are reported separately. Menu **30 → 5** or `sbm self-update check` shows the signed stable release and both installed file digests. Menu 25 verifies the installed copy against its matching signed release online before repairing the shortcut. Use menu 30 for version changes. The installed manager verifies the signature of SSH uploads.
 
-### Unreleased: SSH consent and inspection with pending work
+### v3.6.9 SSH consent and inspection with pending work
 
 The SSH helper verifies the candidate locally and displays its version and digest. Entering `yes` authorizes upload and passes that single confirmation to the installed remote manager. The helper distinguishes a completed installation from already-identical scripts using the installer receipt and verifies both destination files. Cancellation or EOF ends the operation before upload. A remote error or an ambiguous receipt returns failure and leaves uploaded files available for inspection.
 

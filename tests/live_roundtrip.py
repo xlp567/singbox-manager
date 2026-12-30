@@ -49,7 +49,8 @@ def main():
         keypair=engine.keypair(binary)
         target_port=free_port(); target_log=(p/'target.log').open('w')
         target=subprocess.Popen(['openssl','s_server','-accept',f'127.0.0.1:{target_port}',
-                '-cert',str(p/'cert.pem'),'-key',str(p/'key.pem'),'-tls1_3','-www'],stdout=target_log,stderr=target_log)
+                '-cert',str(p/'cert.pem'),'-key',str(p/'key.pem'),'-tls1_3','-alpn','h2,http/1.1','-www'],
+                stdin=subprocess.DEVNULL,stdout=target_log,stderr=target_log)
         try:
             wait_tcp(target_port,target)
             for node in model()['nodes']:

@@ -2,6 +2,18 @@
 
 原始日志、真实地址、SSH 端口、主机名、节点域名、登录资料及备份位置仅保存在私有目录；以下只发布能力与结果。
 
+## v3.7.5
+
+- 本机 450 项、授权 Debian 练手机 448 项通过。练手机缺少 Git，两项 Git 用例仅在本机运行。Bash 语法、ShellCheck 和分发摘要在本机通过。
+- 两套官方核心分别完成九种内置协议的真实回环传输和 57 项出口用例。路由测试将通过策略的公开测试目的地映射到隔离监听。Debian 另通过自定义 SOCKS 和官方 Schema 生成的 Snell。内置 Shadowsocks 走内置适配器，未将它作为新模块验收。
+- 临时 Reality 目标未声明 ALPN 时，Debian 实测两次握手失败。启用 HTTP 协商的三组对照共六次通过。正式回归使用支持 HTTP 协商的 TLS 1.3 靶站。
+- 隔离 systemd 实例通过三次启停重启、策略迁移、运行失败回滚、强制中断及恢复、损坏审计操作与修复、备份保留共十阶段。故障注入未指向已有服务。
+- 升级前两端核对完整备份。旧证书过期的初测未通过，使用原签发机构在隔离目录重新签发并验证。新策略和证书的隔离实例通过 AnyTLS、Hysteria2 的 SSH 握手与面板 HTTPS 检查，未提交管理凭据。此项不代表管理账户登录或未来自动续期已验证。
+
+Local checks passed 450 tests, Bash syntax, ShellCheck and distribution checksums. The authorized Debian practice host passed 448 tests. Two Git-dependent checks ran locally only. Both official runtimes passed all nine built-in protocol transfers and 57 routing cases each. The latter map accepted test destinations to isolated listeners. Debian also passed custom SOCKS, generated Snell and ten isolated systemd stages covering service cycles, migration, recovery, audit repair and snapshot retention. Built-in Shadowsocks was verified through its own adapter.
+
+On Debian the temporary Reality target failed twice without ALPN. Three HTTP negotiation variants passed six times in total. The initial external checks also detected an expired certificate before upgrade. A replacement from the existing issuer was verified separately after checking the backup on both sides. An isolated instance with the new configuration and certificate reached the host SSH banner and panel over HTTPS via AnyTLS and Hysteria2. Administrative login and future automatic renewal were not tested.
+
 ## v3.6.9
 
 420 项本地测试通过，含 SSH 回执及待恢复标记回归。Bash 语法、ShellCheck 和分发摘要通过。练手服务器验收单独记录。

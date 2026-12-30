@@ -73,11 +73,14 @@ class Reality(VLESS):
         print('检查 Reality 握手目标 TLS 1.3：' + n['target'])
         try:
             r = ctx.subprocess.run(['openssl', 's_client', '-connect', f'{n["target"]}:{n["target_port"]}',
-                '-servername', n['sni'], '-tls1_3', '-verify_hostname', n['sni'], '-verify_return_error',
+                '-servername', n['sni'], '-tls1_3', '-alpn', 'h2,http/1.1',
+                '-verify_hostname', n['sni'], '-verify_return_error',
                 '-CApath', '/etc/ssl/certs'], input='', text=True, stdout=ctx.subprocess.PIPE,
                 stderr=ctx.subprocess.STDOUT, timeout=15)
             if r.returncode:
                 ctx.fail('Reality 目标 TLS 1.3/证书验证失败，未提交变更')
+            if not re.search(r'^ALPN protocol:\s*(?:h2|http/1\.1)\s*$', r.stdout, re.MULTILINE):
+                print('警告：Reality 目标未确认协商 HTTP 协议（ALPN），部分核心可能握手失败。建议使用支持 HTTP/2 的目标。')
         except ctx.subprocess.TimeoutExpired:
             ctx.fail('Reality 目标握手超时，未提交变更')
 

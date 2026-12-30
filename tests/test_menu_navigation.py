@@ -137,7 +137,7 @@ engine() {
         security-status)
             if [[ ${TEST_STATUS_FAILURE:-0} == 1 ]]; then return 77; fi
             echo SECURITY_STATUS;;
-        security-management) echo unchanged;;
+        security-migrate) echo current;;
         draft-summary) echo DRAFT_SUMMARY;;
         protocols) echo PROTOCOLS;;
     esac
@@ -199,7 +199,7 @@ class RealSubmenuNavigation(unittest.TestCase):
     def test_real_results_still_wait_after_submenu_action(self):
         for menu, choice, marker in [('22', '2', 'DRAFT_SUMMARY'),
                                     ('28', '6', 'PROTOCOLS'),
-                                    ('31', '6', '管理例外没有变化')]:
+                                    ('31', '1', '无需重启')]:
             with self.subTest(menu=menu):
                 result = self.run_menu(menu + '\n' + choice + '\n17\n0\n0\n')
                 self.assertEqual(result.returncode, 0, result.stderr)

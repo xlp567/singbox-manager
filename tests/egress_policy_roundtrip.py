@@ -11,8 +11,7 @@ import subprocess
 import tempfile
 import threading
 import time
-from unittest.mock import patch
-from common import engine
+from common import engine, model
 from sbm.core import network_policy
 
 
@@ -53,7 +52,7 @@ def authenticated(port):
 
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('--binary',required=True);parser.add_argument('--report',required=True)
-    parser.add_argument('--management',action='store_true',help='also test exact SSH and panel exceptions')
+    parser.add_argument('--management',action='store_true',help='also probe SSH and panel destinations on several ports')
     args=parser.parse_args()
     results=[];hits={'tcp':0,'udp':0};stopped=threading.Event()
     class Handler(http.server.BaseHTTPRequestHandler):
@@ -73,46 +72,53 @@ def main():
     process=None
     try:
         with tempfile.TemporaryDirectory(prefix='sbm-egress-wire-') as folder:
-            root=pathlib.Path(folder);m=engine.new_model();network_policy.stamp(m,['192.0.2.10','2001:db8::10'])
+            root=pathlib.Path(folder)
+            # Include both literal and named node endpoints when compiling. An
+            # empty node list would miss accidental blocking of the node itself.
+            m=model()
+            template=next(n for n in m['nodes'] if n['kind']=='shadowsocks')
+            endpoints=['node.example.com','192.0.2.10','2001:db8::10']
+            m['nodes']=[dict(template,id=f'fixture-{i}',server=host,port=8388+i)
+                        for i,host in enumerate(endpoints)]
+            network_policy.stamp(m,endpoints[1:])
+            config=engine.compile_config(m)
             management_tcp=[];management_udp=[]
             if args.management:
                 ssh_port=22022;panel_port=22443
-                m['security']['management']={'ssh':{'address':'192.0.2.10','port':ssh_port},
-                    'panel':{'address':'2001:db8::10','port':panel_port,'domain':'panel.example.com'}}
-                # Reserved documentation addresses cannot be enrolled in production.
-                with patch.object(network_policy,'is_public',return_value=True):
-                    config=engine.compile_config(m)
                 management_tcp=[
-                    ('ssh-exact','192.0.2.10',ssh_port,True),
+                    ('ssh-ipv4','192.0.2.10',ssh_port,True),
                     ('panel-ipv6','2001:db8::10',panel_port,True),
-                    ('panel-exact-domain','panel.example.com',panel_port,True),
-                    ('ssh-wrong-port','192.0.2.10',panel_port,False),
-                    ('panel-wrong-port','2001:db8::10',ssh_port,False),
-                    ('unlisted-domain','own.example',ssh_port,False),
-                    ('panel-domain-wrong-port','panel.example.com',ssh_port,False),
-                    ('different-panel-domain','other.panel.example.com',panel_port,False),
+                    ('panel-ipv4','192.0.2.10',panel_port,True),
+                    ('ssh-ipv6','2001:db8::10',ssh_port,True),
+                    ('ssh-node-name','node.example.com',ssh_port,True),
+                    ('panel-node-name','node.example.com',panel_port,True),
+                    ('panel-alias','panel.example.com',panel_port,True),
+                    ('ssh-alias','panel.example.com',ssh_port,True),
+                    ('private-panel-name','private.example.com',panel_port,False),
+                    ('mixed-panel-name','mixed.example',panel_port,False),
                     ('loopback-ssh-port','127.0.0.1',ssh_port,False),
                     ('metadata-panel-port','169.254.169.254',panel_port,False),
                 ]
-                management_udp=[('ssh-udp','192.0.2.10',ssh_port),('panel-udp','panel.example.com',panel_port)]
-            else:config=engine.compile_config(m)
+                management_udp=[('own-udp','192.0.2.10',ssh_port,True),
+                                ('alias-udp','panel.example.com',panel_port,True),
+                                ('private-udp','private.example.com',panel_port,False)]
             config['log']={'level':'debug'}
             config['inbounds']=[{'type':'mixed','tag':'fixture','listen':'127.0.0.1','listen_port':port,'users':[{'username':'test','password':'local-tests'}]}]
-            public='.'.join(map(str,[8,8,4,4]))
+            public='198.51.100.20'
             config['dns']={'servers':[{'type':'hosts','tag':'system','predefined':{
                 'public.example':[public],'lan.example':['127.0.0.1'],'mixed.example':[public,'127.0.0.1'],
-                'own.example':['192.0.2.10'],'metadata.example':['169.254.169.254'],
-                'panel.example.com':['127.0.0.1'],'other.panel.example.com':['2001:db8::10']}}]}
+                'node.example.com':['192.0.2.10'],'metadata.example':['169.254.169.254'],
+                'panel.example.com':['2001:db8::10'],'private.example.com':['127.0.0.1']}}]}
             # Test-only mapping AFTER the generated deny rules. A synthetic
             # public destination reaches an origin without Internet access.
             # Production compilation never includes these override fields.
             rules=config['route']['rules'];allowed=rules[-2]
-            if args.management:
-                # Only the real management matches lead to the local test origin.
-                # This substitutes the dial target, not the match fields.
-                for rule in rules[:3]:
-                    assert rule['network']=='tcp' and rule['action']=='route'
-                    rule.update(override_address='127.0.0.1',override_port=origin.server_port)
+            # Fail before starting the runtime if a new direct path could
+            # escape the fixture, including an old per-service exception.
+            if (any(r['action'] not in ('resolve','reject') for r in rules[:-2])
+                    or allowed.get('action')!='route' or not allowed.get('udp_connect')
+                    or rules[-1].get('action')!='reject'):
+                raise RuntimeError('unexpected route shape for isolated wire test')
             config['route']['rules']=rules[:-2]+[
                 dict(allowed,network='tcp',override_address='127.0.0.1',override_port=origin.server_port),
                 dict(allowed,network='udp',override_address='127.0.0.1',override_port=udp.getsockname()[1]),rules[-1]]
@@ -127,28 +133,34 @@ def main():
                     try:
                         with socket.create_connection(('127.0.0.1',port),.1):break
                     except OSError:time.sleep(.05)
-                cases=[('loopback4','127.0.0.1'),('loopback6','::1'),('mapped-loopback','::ffff:127.0.0.1'),
+                blocked=[('loopback4','127.0.0.1'),('loopback6','::1'),('mapped-loopback','::ffff:127.0.0.1'),
                     ('private10','10.1.2.3'),('private172','172.16.2.3'),('private192','192.168.2.3'),
                     ('link-local4','169.254.169.254'),('link-local6','fe80::1'),('private6','fd00::1'),
-                    ('cgnat','100.100.100.200'),('own4','192.0.2.10'),('own6','2001:db8::10'),
+                    ('cgnat','100.100.100.200'),
                     ('localhost-name','localhost'),('resolved-private','lan.example'),('mixed-answer','mixed.example'),
-                    ('resolved-own','own.example'),('resolved-metadata','metadata.example'),('dns-failure','missing.example')]
-                tcp_cases=[(label,host,80,False) for label,host in cases]+[('public-pass','public.example',80,True)]+management_tcp
+                    ('resolved-metadata','metadata.example'),('dns-failure','missing.example')]
+                permitted=[('public-pass','public.example'),('own4','192.0.2.10'),('own6','2001:db8::10'),
+                           ('node-domain','node.example.com')]
+                tcp_cases=[(label,host,80,False) for label,host in blocked]
+                tcp_cases.extend((label,host,80,True) for label,host in permitted)
+                tcp_cases.extend(management_tcp)
                 for label,host,target_port,allow in tcp_cases:
                     before=hits['tcp'];response=b''
-                    try:
-                        with authenticated(port) as stream:
+                    with authenticated(port) as stream:
+                        try:
                             stream.sendall(b'\x05\x01\x00'+encoded(host)+struct.pack('!H',target_port));reply(stream)
                             stream.sendall(b'GET / HTTP/1.0\r\nHost: public.example\r\n\r\n')
                             while True:
                                 data=stream.recv(4096)
                                 if not data:break
                                 response+=data
-                    except (OSError,EOFError):pass
+                        except (OSError,EOFError):pass
                     passed=(b'sbm-egress-public-pass' in response and hits['tcp']==before+1) if allow else (not response and hits['tcp']==before)
                     results.append({'case':label,'network':'tcp','expected':'allowed' if allow else 'blocked','passed':passed})
-                udp_cases=[(label,host,53) for label,host in [*cases[:3],cases[6],cases[13],cases[14],cases[10],('public-pass','public.example')]]+management_udp
-                for label,host,target_port in udp_cases:
+                udp_cases=[(label,host,53,False) for label,host in blocked]
+                udp_cases.extend((label,host,53,True) for label,host in permitted)
+                udp_cases.extend(management_udp)
+                for label,host,target_port,allow in udp_cases:
                     before=hits['udp'];response=b''
                     with authenticated(port) as control,socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as client:
                         control.sendall(b'\x05\x03\x00\x01'+socket.inet_aton('127.0.0.1')+b'\x00\x00')
@@ -156,14 +168,16 @@ def main():
                         client.sendto(b'\x00\x00\x00'+encoded(host)+struct.pack('!H',target_port)+b'sbm-egress-public-pass',('127.0.0.1',relay))
                         try:response=client.recvfrom(2048)[0]
                         except socket.timeout:pass
-                    passed=(response.endswith(b'sbm-egress-public-pass') and hits['udp']==before+1) if label=='public-pass' else (not response and hits['udp']==before)
-                    results.append({'case':label,'network':'udp','expected':'allowed' if label=='public-pass' else 'blocked','passed':passed})
+                    passed=(response.endswith(b'sbm-egress-public-pass') and hits['udp']==before+1) if allow else (not response and hits['udp']==before)
+                    results.append({'case':label,'network':'udp','expected':'allowed' if allow else 'blocked','passed':passed})
                 # sing-box routes a UDP session by its first packet. After an admitted
                 # public first packet, later packets of the same association must not
                 # reach another destination. The listener below is never a first target.
                 with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as lan:
                     lan.bind(('127.0.0.1',0));lan.settimeout(.4);lan_port=lan.getsockname()[1]
-                    for label,host in [cases[0],cases[2],cases[12],cases[13]]:
+                    for label,host in blocked:
+                        if label not in ('loopback4','mapped-loopback','localhost-name','resolved-private'):
+                            continue
                         before=hits['udp'];first=b'';later=b''
                         with authenticated(port) as control,socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as client:
                             control.sendall(b'\x05\x03\x00\x01'+socket.inet_aton('127.0.0.1')+b'\x00\x00')

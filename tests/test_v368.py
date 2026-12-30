@@ -1,4 +1,5 @@
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -55,14 +56,63 @@ class MaintenanceTests(unittest.TestCase):
             self.run_op(updater.repair_shortcut)
         self.assertEqual(self.shortcut.read_bytes(), b'other tool')
 
-    def test_check_missing_entry_reports_without_install(self):
+    def check_output(self):
         output = io.StringIO()
-        with contextlib.redirect_stdout(output):
-            self.run_op(updater.check_update)
-        self.assertIn('当前已是最新版本', output.getvalue())
-        self.assertIn('缺失', output.getvalue())
-        self.assertFalse(self.shortcut.exists())
+        with contextlib.redirect_stdout(output), patch.object(updater, 'fetch', wraps=updater.fetch) as fetch:
+            self.assertIsNone(self.run_op(updater.check_update))
+        fetch.assert_called_once_with(self.root, self.stage)
         self.assertFalse((self.root / 'manager-backups').exists())
+        return output.getvalue()
+
+    def test_check_missing_entry_reports_without_install(self):
+        output = self.check_output()
+        self.assertIn('当前已是最新版本', output)
+        self.assertIn(f'{self.shortcut}：缺失', output)
+        self.assertIn('警告', output)
+        self.assertFalse(self.shortcut.exists())
+
+    def test_check_compares_both_copies_with_signed_digest(self):
+        data = self.original.read_bytes()
+        self.shortcut.write_bytes(data)
+        digest = hashlib.sha256(data).hexdigest()
+        output = self.check_output()
+        self.assertIn(f'最新签名正式版 SHA-256：{digest}', output)
+        for path in (self.original, self.shortcut):
+            self.assertIn(f'{path}：{digest}（与签名正式版一致）', output)
+            self.assertEqual(path.read_bytes(), data)
+        self.assertIn('当前已是最新版本', output)
+        self.assertIn('两个安装副本摘要一致', output)
+        self.assertNotIn('警告', output)
+
+    def test_check_warns_even_if_both_copies_changed_identically(self):
+        data = self.original.read_bytes()
+        changed = data + b'\n'
+        self.shortcut.write_bytes(changed)
+        for original in (data, changed):
+            with self.subTest(both_changed=original == changed):
+                self.original.write_bytes(original)
+                output = self.check_output()
+                self.assertIn('警告：版本号相同', output)
+                self.assertEqual(output.count('（与签名正式版不符）'), 2 if original == changed else 1)
+                self.assertNotIn('当前已是最新版本', output)
+                self.assertNotIn('两个安装副本摘要一致', output)
+                self.assertEqual(self.original.read_bytes(), original)
+                self.assertEqual(self.shortcut.read_bytes(), changed)
+
+    def test_check_different_versions_do_not_compare_to_latest_digest(self):
+        for current, message in [('1.0.0', '可升级'), ('99.0.0', '本机版本高于最新正式版')]:
+            with self.subTest(current=current):
+                self.version = current
+                data = f'SBM_VERSION={current}\n'.encode()
+                self.original.write_bytes(data)
+                self.shortcut.write_bytes(data)
+                output = self.check_output()
+                self.assertIn(message, output)
+                self.assertIn('未按本机版本核验', output)
+                self.assertNotIn('与签名正式版不符', output)
+                self.assertNotIn('与签名正式版一致', output)
+                self.assertEqual(self.original.read_bytes(), data)
+                self.assertEqual(self.shortcut.read_bytes(), data)
 
     def test_check_refuses_invalid_signature(self):
         self.signed.payload['SHA256SUMS.sig'] = b'x' * len(self.signed.payload['SHA256SUMS.sig'])
@@ -147,7 +197,6 @@ if [[ $arg == *'/usr/local/bin/sbm'* && $arg == *'sha256sum -c'* ]]; then exit "
         for name in ('ssh', 'scp'):
             (tools/name).chmod(0o700)
         log = self.root/'commands'
-        import hashlib
         digest = hashlib.sha256(self.original.read_bytes()).hexdigest()
         receipt = dict(version=self.version, sha256=digest, changed=True)
         cases = [

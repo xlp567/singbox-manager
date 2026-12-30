@@ -99,14 +99,14 @@ apply_draft "$TEST_ROOT/candidate"''',1)
         self.assertEqual(engine.load(self.p/'config/config.json'),{'external':True})
         self.assertNotIn('stop sing-box',(self.p/'service.log').read_text() if (self.p/'service.log').exists() else '')
 
-    def test_failed_final_management_endpoint_check_never_stops_service(self):
+    def test_confirmation_rechecks_ports_before_stopping_service(self):
         self.run_bash(self.prepare()+'''
 confirmed=0
 confirm() { confirmed=1; }
 engine() {
     case $1 in
         netcheck) return 0;;
-        security-management-check) [[ $confirmed == 1 ]] || exit 5; return 1;;
+        preflight) [[ $confirmed == 0 ]];;
         *) engine_real "$@";;
     esac
 }
@@ -114,6 +114,27 @@ apply_draft "$TEST_ROOT/candidate"''',1)
         self.assertRestored()
         self.assertFalse((self.p/'service.log').exists())
         self.assertFalse((self.p/'state/pending').exists())
+
+    def test_changed_candidate_aborts_before_service_stop(self):
+        out = self.run_bash(self.prepare()+'''
+confirm() { echo '{}' > "$TMP/config.json"; }
+apply_draft "$TEST_ROOT/candidate"''', 1)
+        self.assertIn('确认期间', out)
+        self.assertRestored()
+        self.assertFalse((self.p/'service.log').exists())
+
+    def test_publish_hides_credentials_and_preserves_explicit_export(self):
+        out = self.run_bash(self.prepare() + 'apply_draft "$TEST_ROOT/candidate"')
+        self.assertIn('节点发布预览', out)
+        self.assertIn('菜单 9', out)
+        self.assertNotIn('ss://', out)
+        self.assertIn('ss://', (self.p/'state/exports/links.txt').read_text())
+
+    def test_current_policy_apply_requires_no_restart_or_new_draft(self):
+        out = self.run_bash('security_action apply')
+        self.assertIn('无需重启', out)
+        self.assertFalse((self.p/'state/draft.json').exists())
+        self.assertFalse((self.p/'service.log').exists())
 
     def test_signal_rolls_back(self):
         output=self.run_bash('begin_transaction\nsystemctl stop sing-box\nkill -TERM $$',143)
@@ -226,7 +247,7 @@ apply_draft "$TEST_ROOT/candidate"''',1)
         self.run_bash('TEST_STAMP_SECURITY=1\nsecurity_action apply')
         current=engine.load(self.p/'config/manager.json')
         self.assertEqual(current['nodes'],before)
-        self.assertEqual(current['security']['policy'],'public-only-v2')
+        self.assertEqual(current['security']['policy'],'public-self-v3')
         self.assertEqual(engine.load(self.p/'config/config.json'),engine.compile_config(current))
         backup=next((self.p/'state/backups').iterdir())
         self.assertEqual((backup/'config-dir/config.json').read_bytes(),original)

@@ -1,9 +1,16 @@
 # 已知问题与限制 / Known issues and limits
 
-核对版本：v3.6.7。此清单区分未修复行为、待复现疑点与使用限制；测试通过不代表问题清零。公开记录不包含测试环境标识。
+本文对应 v3.7.5。旧问题保留各自的历史结论。各版本的验证范围以[公开验证摘要](../reports/PUBLIC_VALIDATION.md)和[更新记录](../CHANGELOG.md)为准。
+
+仅校验备份时，旧格式缺少摘要的项目应单独看待。检查更新需要联网。显式执行 `sbm self-update check` 或在已打开的菜单选 **19 → v**、**30 → 5** 时，检查入口遇到待恢复事务会提示并退出。无参数启动仍会先处理恢复。
+
+此清单区分未修复行为、待复现疑点与使用限制；测试通过不代表问题清零。公开记录不包含测试环境标识。
 
 | 状态 | 未完成项及影响 |
 |---|---|
+| 访问范围 | 通过节点可访问 VPS 公网地址上的所有可达服务，适用于所有节点用户。客户端需将流量交给节点。面板域名按 DNS 连接，旧例外中的固定 IP 随迁移移除。仅监听回环或内网的服务仍无法由节点直接访问。 |
+| 迁移与回退 | 主菜单、概况及菜单 31 反映磁盘配置。旧规则保留至确认 **31 → 1** 或提交下一次节点配置。管理器回退前先经 **19** 恢复迁移前的配置和运行版本。 |
+| 检查范围 | **30 → 5** 仅在管理器版本与最新签名正式版相同时，逐一对照签名摘要。跨版本检查只比较本地副本，不能据此确认本机版本的来源。 |
 | 使用限制 | 菜单 27 的 BBR 是整机 TCP 参数，开启期间影响同机其他 TCP 服务；v3.6.0 起关闭时恢复开启前记录的设置，旧版开启的主机无记录时回退为 cubic。 |
 | 使用限制 | SagerNet APT 公钥指纹已固定；若官方更换密钥，安装会拒绝并提示，需从官方渠道独立核实后升级管理器。 |
 | 使用限制 | 审计日志保留最近 20 个封存段（约 10 万条），更早的段会被清理；损坏只警告，隔离修复前新操作不能写入该链。 |
@@ -11,12 +18,12 @@
 | 恢复边界 | 缺失审计记录不能靠 repair 重建；需恢复相符的私有备份。修复隔离的封存段不自动清理，保留证据也会占用磁盘。 |
 | 使用限制 | BBR 原设置无法恢复时会保留记录并返回失败；菜单 27 可重试，但不能保证内核接受原参数，需人工排查。 |
 | 使用限制 | 公网检测源全部不可达且网卡无公网地址时，需要管理员用 `sbm security public-ip add` 确认地址；确认列表只用于节点地址核对。 |
-| 使用限制 | v3.6.3 起每个 UDP 会话只能发往首包通过检查的一个目的地，依赖全锥形 NAT 的应用可能无法连接。已应用旧规则的服务器须执行 **31 → 1** 才获得该修复。该修复经 SOCKS 与 Shadowsocks 入站实测；Hysteria2、TUIC 及 TLS 协议的 UDP 使用同一条路由规则，尚未逐一实测。 |
+| 使用限制 | v3.6.3 起每个 UDP 会话只能发往首包通过检查的一个目的地，依赖全锥形 NAT 的应用可能无法连接。旧版的 UDP 验收覆盖 SOCKS 和 Shadowsocks 入站，其他协议的测试情况见对应版本记录。 |
 | 工具边界 | 隐私规则不能识别任意未知账号、少见域名或内部名称；正式发布必须结合非空私有精确匹配清单与人工复核。完整历史 / Release 下载审计尚未接入自动 CI。 |
 
 v3.6.7 修复了一键入口和独立安装器在真实终端确认时的 `File or stream is not seekable`；签名验证与安装确认仍然保留。此次新增安装验证使用 Debian 练手机上的独立挂载命名空间，未连接报告问题的新 Ubuntu 主机，不能等同于该主机已安装验收。
 
-本机公网地址快照只在应用配置时刷新；地址改变后需要重新应用。私网 / 回环 / 链路本地拒绝仍有效。当前策略拒绝 NAT64、6to4、Teredo 等转换前缀，相关网络可能受影响。
+本机公网地址无需登记为例外。回环、私网、链路本地、云元数据和组播地址仍受限制。当前策略拒绝 NAT64、6to4、Teredo 等转换前缀，相关网络可能受影响。
 
 首次引导器依赖 GitHub HTTPS，必须独立建立首次信任。菜单 18 是配置与运行版本备份，不是整机备份，ACME 缓存不随恢复回退。旧外部缓存的清理申请不代表已经全部删除。
 
@@ -26,13 +33,21 @@ v3.6.0 已修复：BBR 原设置恢复、APT 公钥指纹固定、审计日志�
 
 ## English
 
-Reviewed for v3.6.1. The four boundary defects found in v3.6.0 are fixed: audit rotation races, missing retained segments reported as pruning, lost BBR recovery records/false success, and acceptance of multicast addresses. Usage limits: BBR is host-wide while enabled (v3.6.0 restores recorded settings; hosts enabled by older versions fall back to cubic); a rotated SagerNet APT key is refused until verified and pinned in a manager update; only the newest 20 audit segments are retained; hosts without reachable detection sources or interface public addresses need `sbm security public-ip add`.
+This document covers v3.7.5. Earlier findings retain their historical scope. See [validation records](../reports/PUBLIC_VALIDATION.md) and the [changelog](../CHANGELOG.md) for version-specific coverage.
+
+Legacy backups without digests are reported separately. Update checks require network access. Explicit `sbm self-update check` and **19 → v** or **30 → 5** in an open menu report pending recovery and exit the check. Normal startup still processes recovery first.
+
+The v3.6.1 review recorded fixes for four boundary defects found in v3.6.0: audit rotation races, missing retained segments reported as pruning, lost BBR recovery records/false success, and acceptance of multicast addresses. Usage limits: BBR is host-wide while enabled (v3.6.0 restores recorded settings; hosts enabled by older versions fall back to cubic); a rotated SagerNet APT key is refused until verified and pinned in a manager update; only the newest 20 audit segments are retained; hosts without reachable detection sources or interface public addresses need `sbm security public-ip add`.
 
 Legacy audit gaps cannot be retrospectively proven as retention; they are explicitly reported as unverified. Older managers cannot parse format 4 rotation headers, and rollback does not convert the logs. All concurrent writers must honor the stable lock; mixed old independent backends are not protected. Appends check only the current segment; `sbm audit` checks retained history. Missing records require matching backup material; repair cannot recreate them. Repair evidence is retained outside automatic cleanup and uses disk space. BBR recovery keeps the saved record on failure but cannot force a kernel to accept settings; menu 27 offers retries. See [guide section 17](USER_GUIDE.en.md#17-v361-boundary-fixes-and-recovery). BBR kernel changes use a sysctl double; v3.6.6 live navigation/manager-upgrade validation is recorded in the public validation summary. Signing and publication verification are recorded in the Release notes.
 
-From v3.6.3 one UDP session reaches only the destination checked on its first packet; applications relying on full-cone NAT may fail. Hosts that applied earlier rules need **31 → 1** to receive the fix. It was exercised through SOCKS and Shadowsocks inbounds; UDP over Hysteria2, TUIC and the TLS protocols uses the same route rule and has not been tested individually.
+All node users can try to reach any available service on the VPS's public addresses. The client must route the traffic through the node. Panel hostnames follow DNS once the old address pin is removed. Loopback, private, link-local, metadata and multicast destinations remain blocked.
 
-Privacy patterns cannot identify arbitrary unknown accounts or internal names. Maintainer publication requires a non-empty private exact-match list and human review; full history/Release collection and auditing are not automated CI. Local public-address snapshots require reapplication after address changes. Transition prefixes such as NAT64/6to4/Teredo are denied. Establish initial bootstrap trust independently. Menu 18 is a configuration/runtime backup, not a whole-machine backup; ACME cache is not rolled back. An external-cache removal request does not prove deletion.
+The main menu, overview and menu 31 report the configuration on disk. Existing routes remain until you confirm **31 → 1** or commit a node configuration. Restore the pre-migration configuration and runtime in **19** before rolling back the manager. **30 → 5** compares each installed file to the signed digest only when versions match. Across versions it compares the local copies to each other without verifying their provenance.
+
+Since v3.6.3 each UDP session reaches only the destination checked on its first packet. Applications relying on full-cone NAT may fail. Earlier UDP tests covered SOCKS and Shadowsocks inbounds. Consult each version's validation records for protocol coverage.
+
+Privacy patterns cannot identify arbitrary unknown accounts or internal names. Maintainer publication requires a non-empty private exact-match list and human review; full history/Release collection and auditing are not automated CI. Transition prefixes such as NAT64/6to4/Teredo are denied. Establish initial bootstrap trust independently. Menu 18 is a configuration/runtime backup, not a whole-machine backup; ACME cache is not rolled back. An external-cache removal request does not prove deletion.
 
 v3.6.0 restores recorded BBR settings, pins the APT key fingerprint, rotates the audit log and adds multi-source public-address detection with operator confirmation (BBR verified with a sysctl double, not a live kernel). v3.5.9 makes truncated responses (early EOF against a declared Content-Length) retryable and reports malformed metadata clearly. v3.5.8 fixes the failed-but-exited stop false negative, raw dig errors, leftover .object-* staging directories, the stale root checksum sidecar and non-uniform GitHub retries. The failed-state stop is verified with a systemctl double, not yet on a live systemd host. v3.5.7 addressed dependency diagnostics, public evidence references, Git tracking, strict privacy prerequisites, installer dead code and local-upload downgrade checks. The remaining items above are not claimed fixed.
 

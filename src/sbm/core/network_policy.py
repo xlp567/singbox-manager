@@ -1,4 +1,4 @@
-"""Public Internet egress with optional, exact local management endpoints."""
+"""Allow public destinations, including the server itself, and recognize old egress templates."""
 import ipaddress
 import json
 import os
@@ -6,12 +6,8 @@ import pathlib
 import re
 import subprocess
 
-POLICY='public-only-v2'
-# sing-box routes a UDP session by its first packet only. v1 left the direct
-# socket unconnected, so later packets of an admitted session could address
-# loopback or private destinations. v2 connects each session to the checked
-# destination. A v1 configuration stays recognized until the next confirmed apply.
-_PREVIOUS_POLICY='public-only-v1'
+POLICY = 'public-self-v3'
+_HISTORICAL = {'public-only-v1': 'v1', 'public-only-v2': 'v2'}
 # Explicit coverage complements the runtime's ip_is_private implementation.
 NON_PUBLIC=(
     '0.0.0.0/8','10.0.0.0/8','100.64.0.0/10','127.0.0.0/8',
@@ -23,7 +19,6 @@ NON_PUBLIC=(
 )
 _DENIED_NETWORKS=tuple(map(ipaddress.ip_network,NON_PUBLIC))
 _LOCAL_SUFFIXES=('localhost','local','localdomain','home.arpa','internal')
-_OWNERS={'ssh':{'sshd','sshd-session','sshd-listener'},'panel':{'x-ui'}}
 
 
 def _management_ip(value):
@@ -49,10 +44,15 @@ def _panel_domain(value):
 
 
 def validate(model):
-    state=model.get('security')
-    if state is None:return
-    if (not isinstance(state,dict) or set(state) not in
-            ({'policy','local_addresses'},{'policy','local_addresses','management'}) or state['policy'] not in (POLICY,_PREVIOUS_POLICY)):
+    if 'security' not in model:
+        return
+    state = model['security']
+    if state == {'policy': POLICY}:
+        return
+    # Only historical models may carry local addresses and pinned endpoints.
+    required = {'policy', 'local_addresses'}
+    if (not isinstance(state, dict) or set(state) not in (required, required | {'management'})
+            or not isinstance(state['policy'], str) or state['policy'] not in _HISTORICAL):
         raise ValueError('出口安全策略无效，不能关闭默认保护')
     addresses=state['local_addresses']
     if not isinstance(addresses,list) or len(addresses)>512:raise ValueError('本机地址快照无效')
@@ -62,7 +62,7 @@ def validate(model):
         local.add(ipaddress.ip_address(address))
     if 'management' not in state:return
     management=state['management']
-    if not isinstance(management,dict) or not management or set(management)-_OWNERS.keys():
+    if not isinstance(management,dict) or not management or set(management)-{'ssh','panel'}:
         raise ValueError('管理例外无效')
     seen=set()
     for kind,endpoint in management.items():
@@ -89,132 +89,102 @@ def collect_local():
     return addresses
 
 
-def stamp(model,addresses):
-    management=model.get('security',{}).get('management')
-    model['security']={'policy':POLICY,'local_addresses':sorted({str(ipaddress.ip_address(a)) for a in addresses})}
-    if management:model['security']['management']=management
+def stamp(model, addresses=()):
+    """Keep the old call signature without persisting an interface snapshot."""
+    model['security'] = {'policy': POLICY}
 
 
-def _listener_is(kind,address,port):
-    matches=[]
-    for family in ([4,6] if address.version==4 else [6]):
-        result=subprocess.run(['ss','-'+str(family),'-H','-ltnpe','sport = :'+str(port)],
-                              check=True,capture_output=True,text=True,timeout=10)
-        for line in result.stdout.splitlines():
-            fields=line.split(maxsplit=5)
-            if len(fields)<5 or fields[0]!='LISTEN':continue
-            host,_,listen_port=fields[3].rpartition(':')
-            if listen_port!=str(port):continue
-            host=host.strip('[]').split('%',1)[0]
-            if host in ('*','0.0.0.0','::'):
-                bound=family==address.version or (family==6 and 'v6only:0' in line.split())
-            else:
-                try: bound=ipaddress.ip_address(host)==address
-                except ValueError: bound=False
-            if bound:matches.append(set(re.findall(r'\("([^"]+)",pid=',line)))
-    return bool(matches) and all(owners&_OWNERS[kind] and owners<=_OWNERS[kind]|{'systemd'} for owners in matches)
-
-
-def _verify_endpoint(kind,endpoint,local):
-    address=_management_ip(endpoint['address'])
-    if str(address) not in local:
-        raise ValueError('管理例外的公网 IP 不在本机网卡上；请修改或撤销该例外')
-    if not _listener_is(kind,address,endpoint['port']):
-        service='SSH' if kind=='ssh' else '3X-UI (x-ui)'
-        raise ValueError('无法确认 '+service+' 正在该 IP 和 TCP 端口监听；请核对、修改或撤销例外')
-
-
-def verify_management(model,local):
-    for kind,endpoint in model.get('security',{}).get('management',{}).items():
-        _verify_endpoint(kind,endpoint,local)
-
-
-def configure_management(model,kind,operation,address='',port='',domain=''):
-    validate(model)
-    state=model.get('security') or {'policy':POLICY,'local_addresses':[]}
-    management=dict(state.get('management',{}))
-    if operation=='revoke':
-        if kind not in (*_OWNERS,'all') or address or port or domain:raise ValueError('无效的管理例外撤销参数')
-        if not management or (kind!='all' and kind not in management):return False
-        if kind=='all':management.clear()
-        else:del management[kind]
-    else:
-        if operation!='allow' or kind not in _OWNERS or (domain and kind!='panel') or not re.fullmatch(r'[0-9]{1,5}',port) or not 1<=int(port)<=65535:
-            raise ValueError('请提供有效的管理类型、公网 IP 和 TCP 端口')
-        endpoint={'address':str(_management_ip(address.strip())),'port':int(port)}
-        if domain:endpoint['domain']=_panel_domain(domain)
-        _verify_endpoint(kind,endpoint,collect_local())
-        if management.get(kind)==endpoint:return False
-        management[kind]=endpoint
-    addresses=set(state['local_addresses'])|{item['address'] for item in management.values()}
-    updated={'policy':POLICY,'local_addresses':sorted(addresses)}
-    if management:updated['management']=management
-    validate({'security':updated})
-    model['security']=updated
-    return True
-
-
-def _management_rules(model):
+def _legacy_management_rules(model):
     rules=[]
     for kind,endpoint in sorted(model.get('security',{}).get('management',{}).items()):
         address=ipaddress.ip_address(endpoint['address'])
         base={'network':'tcp','port':[endpoint['port']],'action':'route','outbound':'direct'}
         rules.append(dict(base,ip_cidr=[f'{address}/{address.max_prefixlen}']))
         if kind=='panel' and 'domain' in endpoint:
-            # Never follow DNS for an allowed name. Preserve the client's TLS
-            # session while pinning the dial to the verified local endpoint.
+            # Legacy panel aliases were pinned to the address stored at apply time.
             rules.append(dict(base,domain=[endpoint['domain']],override_address=str(address)))
     return rules
 
 
-def route(model,udp_connect=True):
+def _route(cidrs, domains, exceptions, udp_connect):
+    blocked = {'ip_is_private': True, 'ip_cidr': cidrs, 'action': 'reject'}
+    names = {'domain_suffix': list(_LOCAL_SUFFIXES), 'action': 'reject'}
+    if domains:
+        names['domain'] = sorted(domains)
+    # Resolve once, check the addresses, then dial using that resolution.
+    resolve = {'action': 'resolve', 'server': 'system', 'disable_optimistic_cache': True}
+    allowed = {'ip_cidr': ['0.0.0.0/0', '::/0'], 'action': 'route', 'outbound': 'direct'}
+    if udp_connect:
+        allowed['udp_connect'] = True
+    rules = [*exceptions, dict(blocked), names, resolve, dict(blocked), allowed, {'action': 'reject'}]
+    return {'rules': rules, 'final': 'direct'}
+
+
+def route(model):
     validate(model)
-    own=set(model.get('security',{}).get('local_addresses',[]));domains=set()
+    # Every session, including traffic to a public address of this server,
+    # goes through the same checks. Bind UDP to the checked first destination.
+    return _route(list(NON_PUBLIC), (), (), udp_connect=True)
+
+
+def legacy_route(model, udp_connect=True):
+    """Reconstruct pre-v3 output for comparison only, never for new deployments."""
+    validate(model)
+    own = set(model.get('security', {}).get('local_addresses', []))
+    domains = set()
     for node in model['nodes']:
-        try:own.add(str(ipaddress.ip_address(node['server'])))
-        except ValueError:domains.add(node['server'].lower().rstrip('.'))
-    cidrs=list(NON_PUBLIC)
+        try:
+            own.add(str(ipaddress.ip_address(node['server'])))
+        except ValueError:
+            domains.add(node['server'].lower().rstrip('.'))
+    cidrs = list(NON_PUBLIC)
     for address in sorted(own):
-        ip=ipaddress.ip_address(address)
-        cidrs.append(str(ip)+('/32' if ip.version==4 else '/128'))
-    blocked={'ip_is_private':True,'ip_cidr':cidrs,'action':'reject'}
-    names={'domain_suffix':list(_LOCAL_SUFFIXES),'action':'reject'}
-    if domains:names['domain']=sorted(domains)
-    # Resolve once inside the router; both literal and resolved destinations are
-    # checked before direct dialing, which reuses the resolved address list.
-    allowed={'ip_cidr':['0.0.0.0/0','::/0'],'action':'route','outbound':'direct'}
-    # Management rules are TCP-only, so this is the only rule that admits UDP.
-    # One session reaches one checked destination; full-cone UDP is not offered.
-    if udp_connect:allowed['udp_connect']=True
-    return {'rules':[*_management_rules(model),dict(blocked),names,{'action':'resolve','server':'system','disable_optimistic_cache':True},dict(blocked),
-                     allowed,{'action':'reject'}],'final':'direct'}
+        ip = ipaddress.ip_address(address)
+        cidrs.append(f'{ip}/{ip.max_prefixlen}')
+    return _route(cidrs, domains, _legacy_management_rules(model), udp_connect)
 
 
-def _previous(model,config,compiled):
-    # Exactly the v1 template of this model: same rules without the UDP binding.
-    if model.get('security',{}).get('policy')!=_PREVIOUS_POLICY:return False
-    previous=dict(compiled);previous['route']=route(model,udp_connect=False)
-    return previous==config
+def _state(model, config, compiled):
+    # JSON booleans must not compare equal to numbers (e.g. udp_connect: 1).
+    actual = json.dumps(config, sort_keys=True)
+    marker = model.get('security', {}).get('policy')
+    if marker in (None, POLICY) and actual == json.dumps(compiled, sort_keys=True):
+        return 'current'
+    if marker == POLICY:
+        return 'mismatch'
+    if marker is None:
+        unrestricted = dict(compiled, route={'final': 'direct'})
+        unrestricted.pop('dns', None)
+        if actual == json.dumps(unrestricted, sort_keys=True):
+            return 'legacy'
+    for policy, state in _HISTORICAL.items():
+        if marker is not None and policy != marker:
+            continue
+        previous = dict(compiled, route=legacy_route(model, udp_connect=state == 'v2'))
+        if actual == json.dumps(previous, sort_keys=True):
+            return state
+    return 'mismatch'
 
 
-def matches(model,config,compiled):
-    if compiled==config:return True
-    if 'security' in model:return _previous(model,config,compiled)
-    # Only the exact historical unrestricted template is recognized, never
-    # arbitrary user rules or a partially removed new policy.
-    legacy=dict(compiled);legacy.pop('dns',None);legacy['route']={'final':'direct'}
-    return legacy==config
+def matches(model, config, compiled):
+    return _state(model, config, compiled) != 'mismatch'
 
 
-def status(model,config,compiled):
-    current=compiled==config and model.get('security',{}).get('policy')==POLICY
-    # The running v1 rules still reject first-packet and TCP destinations, and
-    # its management exceptions are live, but later UDP packets are unchecked.
-    outdated=not current and _previous(model,config,compiled)
-    return {'policy':POLICY,'applied':current,'outdated':outdated,'legacy_recognized':not current and matches(model,config,compiled),
-            'local_address_count':len(model.get('security',{}).get('local_addresses',[])),
-            'management':model.get('security',{}).get('management',{}) if current or outdated else {},
-            'requires_apply':not current,'scope':'proxy egress only; does not change SSH, firewall, 3X-UI or Xray'}
+def status(model, config, compiled):
+    state = _state(model, config, compiled)
+    historical = state in ('v1', 'v2')
+    security = model.get('security', {})
+    return {
+        'state': state,
+        'policy': POLICY,
+        'applied': state == 'current',
+        'outdated': historical,
+        'legacy_recognized': historical or state == 'legacy',
+        'local_address_count': len(security.get('local_addresses', [])),
+        'management': security.get('management', {}) if historical else {},
+        'requires_apply': state != 'current',
+        'scope': 'proxy egress only; does not change SSH, firewall, 3X-UI or Xray',
+    }
 
 
 # Public-address discovery for the node DNS check. Several HTTPS sources are tried

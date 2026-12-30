@@ -291,10 +291,9 @@ def preflight(m):
 
 def verify_dns(m):
     local_addresses=network_policy.collect_local()
-    network_policy.verify_management(m,local_addresses)
     names={n['server'] for n in m['nodes'] if n['enabled']}
     if not names:
-        network_policy.stamp(m,local_addresses);return
+        network_policy.stamp(m);return
     public=set()
     for family in (4,6):
         address,source=network_policy.detect_public(family,runner=subprocess.check_output)
@@ -325,7 +324,7 @@ def verify_dns(m):
     m['listen']='::' if has6 else '0.0.0.0' 
     if has6:
         if subprocess.check_output(['sysctl','-n','net.ipv6.bindv6only'],text=True).strip()!='0': fail('bindv6only 必须为 0，才能使用双栈监听')
-    network_policy.stamp(m,local_addresses|{str(address) for address in public})
+    network_policy.stamp(m)
 
 def import_v1(path):
     c=load(path); m=new_model()
@@ -492,12 +491,51 @@ def iface_bytes(name):
             f=v.split(); return int(f[0]),int(f[8])
     return None
 
+def egress_label(state):
+    return {
+        'current': '允许本机公网访问',
+        'v1': '旧版规则（31 → 1 迁移）',
+        'v2': '旧版规则（31 → 1 迁移）',
+        'legacy': '早期直连配置（31 → 1 迁移）',
+        'mismatch': '配置不一致（请先检查，菜单 12）',
+        'unknown': '无法核验（菜单 12）',
+    }[state]
+
+
+def managed_overview(conf_dir):
+    """Compare the files on disk without contacting endpoints or changing state."""
+    conf = pathlib.Path(conf_dir)
+    try:
+        model = load(conf / 'manager.json')
+        compiled = compile_config(model)
+    except (OSError, ValueError, TypeError, AttributeError, KeyError, IndexError, RecursionError):
+        return None, 'unknown'
+    try:
+        config = load(conf / 'config.json')
+        state = network_policy.status(model, config, compiled)['state']
+    except (OSError, ValueError, RecursionError):
+        state = 'unknown'
+    return model, state
+
+
+def menu_summary(conf_dir):
+    model, state = managed_overview(conf_dir)
+    count = '?'
+    if model is not None:
+        nodes = model['nodes']
+        count = f"{sum(n['enabled'] for n in nodes)}/{len(nodes)}"
+    print(f'{count}｜出口配置：{egress_label(state)}')
+
+
+def managed_inbounds(model):
+    return [(n['name'], n['kind'], n['port'], networks(n), n['enabled']) for n in model['nodes']]
+
+
 def service_inbounds(conf_dir):
-    """[(label, kind, port, nets)] of what the live config listens on, managed or not."""
-    mj=pathlib.Path(conf_dir)/'manager.json'
+    """Return inbound rows and whether the configuration is managed."""
+    mj = pathlib.Path(conf_dir) / 'manager.json'
     if mj.exists():
-        m=load(mj)
-        return [(n['name'],n['kind'],n['port'],networks(n),n['enabled']) for n in m['nodes']],True
+        return managed_inbounds(load(mj)), True
     try: c=load(pathlib.Path(conf_dir)/'config.json')
     except (OSError,ValueError): return [],False
     rows=[]
@@ -527,7 +565,10 @@ def cert_status(domain):
     try:
         end=datetime.datetime.strptime(s.split('=',1)[1],'%b %d %H:%M:%S %Y %Z').replace(tzinfo=datetime.timezone.utc)
     except (IndexError,ValueError): return '无法解析证书到期时间'
-    days=(end-datetime.datetime.now(datetime.timezone.utc)).days
+    remaining=end-datetime.datetime.now(datetime.timezone.utc)
+    if remaining.total_seconds() <= 0:
+        return f'⚠ 证书已过期（{end:%Y-%m-%d %H:%M UTC}），客户端可能拒绝连接。请检查 ACME 续期日志和验证端口'
+    days=remaining.days
     warn='  ⚠ 少于 15 天，请检查自动续期' if days<15 else ''
     return f'剩余 {days} 天（{end:%Y-%m-%d} 到期）{warn}'
 
@@ -583,8 +624,14 @@ def dashboard(conf_dir,state_dir,current):
         except (OSError,ValueError,AttributeError):query_failed=False
         vline+='（最近查询失败，暂无法判断是否最新；菜单 11 可重试）' if query_failed else '（菜单 11 可查询最新版本）'
     W('版本',vline)
-    rows,managed=service_inbounds(conf_dir)
-    if not rows: W('节点','暂无')
+    managed = (pathlib.Path(conf_dir) / 'manager.json').is_file()
+    if managed:
+        model, policy_state = managed_overview(conf_dir)
+        W('出口配置', egress_label(policy_state))
+        rows = managed_inbounds(model) if model else []
+    else:
+        rows, _ = service_inbounds(conf_dir)
+    if not rows: W('节点', '管理数据无法核验' if managed and model is None else '暂无')
     else:
         on=[r for r in rows if r[4]]
         W('节点',f"启用 {len(on)} / 共 {len(rows)}"+('' if managed else '  （现有配置尚未由脚本接管：菜单 23 接管）'))
@@ -597,7 +644,7 @@ def dashboard(conf_dir,state_dir,current):
             print(f"          · {label} | {kind} | {'+'.join(nets).upper()}/{port} | {tail}")
     domains=set()
     if managed:
-        a=load(pathlib.Path(conf_dir)/'manager.json').get('acme')
+        a = model.get('acme') if model else None
         if a: domains.add(a['domain'])
     else:
         try:
@@ -714,6 +761,7 @@ def main():
             for r in rows: print(f"{r['kind']:<12} {r['label']} | 模块 {r['module_version']} | API {r['api']} | 模板最低 {r['minimum_runtime']} | {'+'.join(r['networks'])}")
         return
     if cmd=='migrate': save(args[1],import_v1(args[0])); return
+    if cmd=='menu-summary': return menu_summary(*args)
     if cmd=='dashboard': return dashboard(*args)
     if cmd=='connections': return connections(*args)
     if cmd=='logsummary': return log_summary()
@@ -737,28 +785,29 @@ def main():
     if cmd=='verify-generated':
         if not network_policy.matches(m,load(args[1]),compile_config(m)): fail('检测到 config.json 在脚本外被修改。为保护自定义配置，暂停改动；请先备份并处理差异')
         return
-    if cmd=='security-management':
-        changed=network_policy.configure_management(m,*args[1:])
-        if changed:save(args[0],m)
-        print('changed' if changed else 'unchanged')
-        return
-    if cmd=='security-management-check':
-        if m.get('security',{}).get('management'):
-            network_policy.verify_management(m,network_policy.collect_local())
-        return
-    if cmd=='security-status':
-        report=network_policy.status(m,load(args[1]),compile_config(m))
-        if '--json' in args[2:]:print(json.dumps(report))
+    if cmd in {'security-status', 'security-migrate'}:
+        report = network_policy.status(m, load(args[1]), compile_config(m))
+        state = report['state']
+        if cmd == 'security-migrate':
+            if state == 'mismatch':
+                fail('配置与管理数据不一致，请先核查外部修改')
+            if state != 'current':
+                network_policy.stamp(m)
+                save(args[0], m)
+            print(state)
+        elif '--json' in args[2:]:
+            print(json.dumps(report))
         else:
-            if report['outdated']:print('出口安全：运行中的是旧版规则；同一 UDP 会话的后续数据包尚未受限。请使用菜单 31 → 1 或 sbm security apply 刷新')
-            else:print('出口安全：'+('已应用' if report['applied'] else '尚未应用；请使用菜单 31 或 sbm security apply'))
-            print('拒绝本机、内网、链路本地和元数据地址；域名解析后再次检查。')
-            if not report['management']:print('本机管理例外：无')
-            for kind,item in report['management'].items():
-                label='SSH' if kind=='ssh' else '3X-UI 面板'
-                alias='（域名 '+item['domain']+'）' if 'domain' in item else ''
-                print(f"本机管理例外：{label} {item['address']} TCP/{item['port']}{alias}")
-            print('本机地址变化后需重新应用；管理器自升级不会改变正在运行的配置。')
+            print('出口配置：' + egress_label(state))
+            if state == 'mismatch':
+                print('请先核对 manager.json 和 config.json，避免覆盖手工修改。')
+                return
+            if state == 'v1':
+                print('旧版 UDP 会话的后续数据包尚未受限。')
+            if report['outdated']:
+                print('迁移后移除本机公网拦截及旧例外，域名按实际 DNS 解析。')
+            print('新版允许所有节点用户通过本机公网 IP 或域名连接 SSH、面板及其他可达服务，仍需正常认证。')
+            print('回环、内网、链路本地和云元数据地址仍受保护。此处仅核对磁盘配置。')
         return
     if cmd=='acme': acme_prompt(m,True)
     elif cmd=='loglevel': m['log_level']=['info','warn','debug'][choose('日志等级（debug 可能包含访问详情）',['info','warn','debug'])]

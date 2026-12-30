@@ -246,14 +246,29 @@ def fetch(state,destination,current_version='',tag=None):
 def check_update(state, stage, current, root, shortcut):
     report = fetch(state, stage)
     print(f"当前管理器：v{current}；最新签名正式版：{report['tag']}")
+    expected = report['sha256']
+    print(f"最新签名正式版 SHA-256：{expected}")
     local, latest = version_tuple(current), version_tuple(report['version'])
-    print('可升级' if latest > local else '当前已是最新版本' if latest == local else '本机版本高于最新正式版')
     digests = []
     for name in targets(root, shortcut):
         path = pathlib.Path(name)
         digest = file_digest(regular(path)) if path.exists() or path.is_symlink() else None
         digests.append(digest)
-        print(f"{name}：{digest or '缺失'}")
+        status = ''
+        if local == latest and digest:
+            status = '（与签名正式版一致）' if digest == expected else '（与签名正式版不符）'
+        print(f"{name}：{digest or '缺失'}{status}")
+    if local != latest:
+        print('可升级' if latest > local else '本机版本高于最新正式版')
+        print('版本不同，未按本机版本核验安装副本。')
+    elif any(digest and digest != expected for digest in digests):
+        print('警告：版本号相同，但安装副本与签名正式版不符。请核对上述文件。')
+        return
+    elif None in digests:
+        print('警告：当前已是最新版本，但安装副本缺失。')
+        return
+    else:
+        print('当前已是最新版本')
     print('两个安装副本摘要一致' if digests[0] and digests[0] == digests[1] else '两个安装副本缺失或摘要不一致')
 
 

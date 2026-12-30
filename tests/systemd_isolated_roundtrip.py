@@ -91,7 +91,7 @@ def main():
         shutil.copyfile(binary,initial/'sing-box');(initial/'sing-box').chmod(0o700);(runtime/'current').symlink_to(initial)
         with socket.socket() as available:available.bind(('127.0.0.1',0));port=available.getsockname()[1]
         node={'id':'fixture-ss','kind':'shadowsocks','name':'isolated acceptance','port':port,'enabled':True,
-              'server':'192.0.2.10','method':'chacha20-ietf-poly1305','password':'isolated-example-password'}
+              'server':'192.0.2.10','method':'chacha20-ietf-poly1305','password':secrets.token_urlsafe(32)}
         model=engine.new_model();model['nodes']=[node];engine.save(conf/'manager.json',model)
         legacy=engine.compile_config(model);legacy.pop('dns');legacy['route']={'final':'direct'};engine.save(conf/'config.json',legacy)
         unitfile.write_text('[Unit]\nDescription=Disposable singbox-manager acceptance\n[Service]\nType=simple\nExecStart='+str(runtime/'current/sing-box')+' -c '+str(conf/'config.json')+' run\nRestart=on-failure\nRestartSec=1\n')
@@ -112,7 +112,7 @@ def main():
             for _ in range(3):run('cycle');live()
             original_nodes=engine.load(conf/'manager.json')['nodes'];run('migrate');live()
             assert engine.load(conf/'manager.json')['nodes']==original_nodes
-            assert engine.load(conf/'manager.json')['security']['policy']=='public-only-v2'
+            assert engine.load(conf/'manager.json')['security']['policy']=='public-self-v3'
             digest=config_hash();run('fault',1);live();assert config_hash()==digest
             run('crash',-9);assert (state/'pending').exists()
             run('recover');live();assert config_hash()==digest and not (state/'pending').exists()

@@ -31,6 +31,9 @@ def main():
               'audit-append':audit.append}
     if command in commands:return commands[command](*args)
     if command=='runtime-id':print(storage.runtime_identity(*args));return
+    if command == 'publish-preview':
+        print(storage.publish_preview(*args))
+        return
     if command=='draft-summary':
         report=storage.draft_summary(args[0])
         if '--json' in args:print(json.dumps(report,ensure_ascii=False))
