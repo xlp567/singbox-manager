@@ -558,8 +558,17 @@ def established(ports):
         if lp in res: res[lp].append(f[3].rsplit(':',1)[0].strip('[]').replace('::ffff:',''))
     return res
 
-def cert_status(domain):
-    hits=sorted(pathlib.Path('/var/lib/sing-box/acme/certificates').glob(f'*/{domain}/{domain}.crt'))
+def cert_status(domain, provider=None):
+    from .core.cert_watch import ISSUERS
+    if not isinstance(domain, str) or not re.fullmatch(r'[A-Za-z0-9.-]+',domain) or '..' in domain:
+        return '无法识别证书域名'
+    base=pathlib.Path('/var/lib/sing-box/acme/certificates')
+    if provider is not None:
+        if provider not in ISSUERS: return '未识别的证书提供者'
+        leaf=base/ISSUERS[provider][0]/domain.lower()/(domain.lower()+'.crt')
+        hits=[leaf] if leaf.is_file() else []
+    else:
+        hits=sorted(base.glob(f'*/{domain}/{domain}.crt'))
     if not hits: return '未找到缓存证书（首次签发需等待几分钟，或检查 ACME 验证端口）'
     s=run_text(['openssl','x509','-noout','-enddate','-in',str(hits[-1])]).strip()
     try:
@@ -642,15 +651,17 @@ def dashboard(conf_dir,state_dir,current):
                 ips=conns.get(port,[]); tail=f'TCP 连接 {len(ips)} 条 / {len(set(ips))} 个 IP'
             else: tail='UDP/QUIC（连接数无法统计）'
             print(f"          · {label} | {kind} | {'+'.join(nets).upper()}/{port} | {tail}")
-    domains=set()
+    # Do not use a disabled node's ACME cache or another CA's old certificate.
     if managed:
         a = model.get('acme') if model else None
-        if a: domains.add(a['domain'])
+        if a and any(n['enabled'] and n['kind'] in TLS_KINDS for n in model['nodes']):
+            W('证书', a['domain'] + ' ' + cert_status(a['domain'], a['provider']))
     else:
+        domains=set()
         try:
             for p in load(pathlib.Path(conf_dir)/'config.json').get('certificate_providers',[]): domains.update(p.get('domain',[]))
         except (OSError,ValueError): pass
-    for dmn in sorted(domains): W('证书',f'{dmn} {cert_status(dmn)}')
+        for dmn in sorted(domains): W('证书',f'{dmn} {cert_status(dmn)}')
     try: listeners=system_listeners()
     except ValueError: listeners={}
     others=sorted({n for (net,p),n in listeners.items()}-{'sing-box','sshd','systemd-resolve','exim4','chronyd','systemd-timesyncd','未知进程'})

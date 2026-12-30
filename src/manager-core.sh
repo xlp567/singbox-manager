@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# singbox-manager v3.7.5 - transactional core and independent protocol adapters
+# singbox-manager v3.8.0 - transactional core and independent protocol adapters
 # Single-file distribution: Bash service/transaction layer + bundled modular Python config engine.
 # Official APT provides the base service; verified official release binaries are staged
 # independently so changing runtime versions can be rolled back without downgrading dpkg.
@@ -15,7 +15,7 @@ DROP=/etc/systemd/system/sing-box.service.d/90-singbox-manager.conf
 EXPORTS=$STATE/exports
 DATA=/var/lib/sing-box
 # Not VERSION: sourcing /etc/os-release in require_host would overwrite it.
-SBM_VERSION=3.7.5
+SBM_VERSION=3.8.0
 SHORTCUT=/usr/local/bin/sbm
 # Used by service.sh bundled below; tests redirect them.
 # shellcheck disable=SC2034
@@ -30,6 +30,7 @@ POLICY=0
 # @include core/transactions.sh
 # @include core/service.sh
 # @include core/self-update.sh
+# @include core/certificates.sh
 
 say() { printf '%s\n' "$*"; }
 die() { say "错误：$*" >&2; exit 1; }
@@ -266,6 +267,7 @@ apply_draft() {
     install -m 600 "$EXPORTS/client-info.txt" "$STATE/client-info.txt"
     commit_transaction
     rm -f "$STATE/draft.json"
+    if [[ $mode == start ]]; then watch_auto install; fi
     say '变更已保存；证书签发和公网连通性请用“诊断”及客户端复测。'
     say "客户端资料已更新：$EXPORTS（菜单 9 查看凭据和二维码）"
 }
@@ -476,7 +478,7 @@ restore_action() {
     restore_service "$chosen"
     if [[ -f $chosen/was-active ]]; then health || die '恢复后的服务不稳定。'; fi
     commit_transaction
-    say '恢复完成；ACME 缓存不回退，以避免重复签发和丢失续期结果。'
+    say '恢复完成；ACME 缓存不回退。建议用菜单 32 立即检查证书和签发账户。'
 }
 export_action() {
     require_managed
@@ -572,6 +574,12 @@ status_line() {
     fi
     [[ ! -f $STATE/draft.json ]] || extra='｜有未提交草稿（22）'
     [[ ! -f $STATE/pending ]] || extra+='｜有未完成事务'
+    if watch_context && [[ -f /etc/systemd/system/sbm-renewal-check.timer && -f /var/lib/sbm-renewal-check/status && ! -L /var/lib/sbm-renewal-check/status ]]; then
+        if ! grep -qE '^(OK|SKIP) ' /var/lib/sbm-renewal-check/status ||
+                [[ -n $(find /var/lib/sbm-renewal-check/status -mmin +180 -print -quit 2>/dev/null) ]]; then
+            extra+='｜证书巡检异常（32）'
+        fi
+    fi
     say "服务：${state}｜运行版本：${ver:-未知}｜启用/全部节点：${nodes}${extra}"
 }
 usage() {
@@ -595,6 +603,7 @@ singbox-manager v$SBM_VERSION
               purge-archives（永久清空已归档草稿）
   paths       显示运行文件、配置、草稿、备份、证书和日志位置，可加 --json
   self-update 管理脚本升级菜单；local [/root/脚本.sh] / github / check / rollback / configure
+  cert        证书巡检：status 查看 / check 立即检查 / install 安装或修复
   service     服务操作：status / start / stop / restart
   protocols   列出协议模块与版本要求，可加 --json
   protocol    协议菜单；discover [--json] / create [协议名]（官方自动表单）
@@ -639,7 +648,7 @@ action() (
     ACTION_ID=$1
     # For mixed menus the selected operation decides whether recovery is allowed.
     case "$1:${2:-menu}" in
-        19:*|30:*|self-update:menu|self-update:check) ;;
+        19:*|30:*|32:*|cert:*|self-update:menu|self-update:check) ;;
         *) recover_manager_if_pending;;
     esac
     if [[ $1 != audit ]]; then audit_record action-start started; fi
@@ -651,7 +660,7 @@ action() (
         8) edit_nodes acme;; 9) export_action;;
         10) change_version;;
         11) dependencies; fetch_versions summary; engine catalog "$TMP/catalog.json" "$(current_version)";;
-        12) diagnostics;;
+        12) diagnostics; watch_overview;;
         13) say 'Ctrl+C 返回菜单。日志可能包含访问地址；UDP 不能据此精确统计在线人数。'; journalctl -u sing-box -n 30 -f -o cat;;
         14) engine connections "$CONF";;
         15) service_action start;;
@@ -664,12 +673,17 @@ action() (
         23) reinitialize;;
         24) prune_action;;
         25) install_shortcut;;
-        26|dash) engine dashboard "$CONF" "$STATE" "$(current_version)";;
+        26|dash)
+            if [[ $1 == dash ]]; then watch_auto; fi
+            engine dashboard "$CONF" "$STATE" "$(current_version)"
+            watch_overview;;
         27) bbr_action;;
         28) protocol_action;;
         29|paths) paths_action "${2:-}";;
         30) manager_update_action;;
         31) security_action;;
+        32) watch_action;;
+        cert) watch_action "$2";;
         audit-repair) confirm '保留损坏审计原件，开新链并记录旧链最后有效哈希（不改服务）' || return 0; engine audit-repair "$STATE/audit.jsonl";;
         security) shift; security_action "$@";;
         self-update) manager_update_action "${2:-menu}" "${3:-}";;
@@ -708,6 +722,14 @@ main() {
         (( $#==2 )) || die '审计修复不支持额外参数。'
         require_host cli
         action audit-repair
+        return
+    fi
+    if [[ ${1:-} == cert ]]; then
+        (( $#<=2 )) || die '用法：sbm cert status|check|install'
+        case ${2:-status} in status|check|install) ;; *) die '用法：sbm cert status|check|install';; esac
+        require_inspection_ready
+        require_host cli
+        action cert "${2:-status}"
         return
     fi
     if [[ ${1:-} == security ]]; then
@@ -853,6 +875,7 @@ main() {
 29 文件目录：运行程序 / 配置 / 草稿 / 备份 / 日志
 30 管理脚本：检查更新 / SSH 上传 / GitHub 拉取 / 回退
 31 本机公网访问：SSH / 面板 / 迁移旧出口配置
+32 证书巡检：状态 / 立即检查 / 安装修复
 0  退出
 MENU
         say '扩展命令：protocols / compat / validate / module-test / runtime / audit（菜单序号保持不变）'
@@ -863,8 +886,8 @@ MENU
                 [[ $MENU_INTERRUPTED == 1 ]] && continue
                 return 0
             fi
-            [[ $n =~ ^([0-9]|[12][0-9]|3[01])$ ]] && break
-            say '无效选择，请输入 0–31。'
+            [[ $n =~ ^([0-9]|[12][0-9]|3[012])$ ]] && break
+            say '无效选择，请输入 0–32。'
         done
         [[ $n != 0 ]] || break
         menu_clear

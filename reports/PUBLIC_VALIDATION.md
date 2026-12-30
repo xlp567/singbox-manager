@@ -2,6 +2,17 @@
 
 原始日志、真实地址、SSH 端口、主机名、节点域名、登录资料及备份位置仅保存在私有目录；以下只发布能力与结果。
 
+## v3.8.0
+
+- 本机通过 501 项测试、Bash 语法、ShellCheck 和分发摘要。授权 Debian 练手机通过 499 项，缺少 Git 的两项用例仅在本机运行。
+- 练手机通过九种内置协议回环、定制 SOCKS、按官方 Schema 生成的 Snell、57 项出口策略用例和十阶段隔离 systemd 测试。故障注入使用隔离实例。
+- 练手机核对了真实签发账户、证书链和本机 TCP 入口。另用独立客户端经 AnyTLS 和 Hysteria2 分别验证外部 HTTPS、SSH 握手和面板 HTTPS，不提交管理凭据。定时巡检不会自行执行这些外部访问。
+- 测试覆盖签发账户不匹配、计划续期逾期、证书临期、服务异常、外部文件冲突、安装回滚与重复安装。异常场景使用测试数据。未等待下一次正式续期，未实签 ZeroSSL，未将 UDP 入口的缓存检查计为线上握手。
+
+Local checks passed 501 tests, Bash syntax, ShellCheck and distribution checksums. The authorized Debian host passed 499 tests. Two Git-dependent cases ran locally only. Live checks covered nine built-in protocol loopbacks, custom SOCKS, generated Snell, 57 routing cases and ten isolated systemd stages.
+
+The host's issuer account, chain and local TCP certificate were checked. Separate AnyTLS and Hysteria2 clients reached external HTTPS, SSH and the panel over HTTPS without submitting administrator credentials. The hourly monitor itself makes no such external requests. Fixtures covered ownership mismatch, overdue renewal, expiry, service failures, file conflicts, rollback and repeat installs. The next scheduled renewal and live ZeroSSL issuance were not exercised. A cached certificate check does not prove a UDP handshake.
+
 ## v3.7.5
 
 - 本机 450 项、授权 Debian 练手机 448 项通过。练手机缺少 Git，两项 Git 用例仅在本机运行。Bash 语法、ShellCheck 和分发摘要在本机通过。

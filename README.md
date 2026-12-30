@@ -4,13 +4,15 @@
 
 简体中文 · [English](README.en.md) · [中文操作手册](docs/USER_GUIDE.zh-CN.md) · [English guide](docs/USER_GUIDE.en.md)
 
-![Version](https://img.shields.io/badge/version-3.7.5-blue) [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE) ![Platform](https://img.shields.io/badge/platform-Debian%20%7C%20Ubuntu-informational)
+![Version](https://img.shields.io/badge/version-3.8.0-blue) [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE) ![Platform](https://img.shields.io/badge/platform-Debian%20%7C%20Ubuntu-informational)
 
 [正式版本与下载附件](https://github.com/xlp567/singbox-manager/releases/latest)：包含完整源码包、独立管理脚本、安装入口、SHA-256 清单及 Ed25519 签名。
 
 [已知问题与使用限制](docs/KNOWN_ISSUES.md)
 
-**升级到 v3.7.5** 时，先用 **30 → 2** 更新管理器。需要通过节点管理这台 VPS 时，再查看 **31 → 1** 的应用提示。新规则允许所有节点用户连接这台 VPS 公网地址上可达的服务。[迁移和回退说明](docs/USER_GUIDE.zh-CN.md#通过节点管理本机) · [验证记录](reports/PUBLIC_VALIDATION.md)
+**v3.8.0 新增证书巡检。** 新安装自动启用。已有服务器用 **30 → 2** 更新管理器后，再运行一次 `sbm`，打开 **32** 查看状态。只使用命令行时可运行 `sbm cert install`，随后执行 `sbm cert check`。[巡检与续期告警处理](docs/USER_GUIDE.zh-CN.md#证书巡检与续期告警) · [验证记录](reports/PUBLIC_VALIDATION.md)
+
+通过节点管理本机的设置仍在 **31**。应用前请核对访问范围，所有节点用户都能尝试连接这台 VPS 公网地址上的可达服务。[迁移与回退](docs/USER_GUIDE.zh-CN.md#通过节点管理本机)
 
 ## 快速开始
 
@@ -37,10 +39,11 @@ bash <(curl -fsSL https://github.com/xlp567/singbox-manager/releases/latest/down
 | 配置事务 | 预览与确认、完整快照、失败自动回滚、中断恢复 |
 | 协议扩展 | 独立模块；扫描当前核心 Schema，按表单填写支持的新协议 |
 | 运维 | 日志、诊断、连接快照、服务器概况、证书状态、审计 |
+| 证书巡检 | 每小时核对签发账户、有效期和续期异常，写入本机日志并在 SSH 登录时提示 |
 | 草稿和文件 | 草稿继续 / 归档 / 永久删除；菜单 29 查看实际路径 |
 | 管理器升级 | GitHub 拉取、SSH 上传安装、历史脚本回退 |
 
-原 27 项菜单保持编号，新增 **28 协议发现**、**29 文件目录**、**30 管理器检查与升级**、**31 通过节点管理本机**。管理器安装和自升级不修改节点配置、不重启 sing-box，也不控制 3X-UI / Xray。创建节点、切换核心或修改服务配置是单独确认的操作。
+原 27 项菜单保持编号，新增 **28 协议发现**、**29 文件目录**、**30 管理器检查与升级**、**31 通过节点管理本机**、**32 证书巡检**。管理器安装和自升级不修改节点配置、不重启 sing-box，也不控制 3X-UI / Xray。创建节点、切换核心或修改服务配置是单独确认的操作。
 
 ## 内置协议
 
@@ -57,6 +60,8 @@ sbm versions              # 查询官方核心版本
 sbm validate              # 编译并检查当前配置
 sbm paths                 # 运行文件、配置、草稿、备份位置
 sbm security status       # 查看磁盘中的出口配置
+sbm cert status           # 查看巡检组件和最近结果
+sbm cert check            # 立即巡检，不发起续期
 sbm self-update check     # 检查正式版和管理器文件摘要
 sbm self-update github    # 更新管理器
 ```

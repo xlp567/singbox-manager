@@ -78,7 +78,7 @@ class MenuNavigation(unittest.TestCase):
         self.assertEqual(result.stdout.count('多节点管理'), 2)
 
     def test_invalid_main_choice_does_not_redraw_or_run_action(self):
-        result = self.run_menu('\n32\ninvalid\n0\n')
+        result = self.run_menu('\n33\ninvalid\n0\n')
         self.assertEqual(result.stdout.count('多节点管理'), 1)
         self.assertEqual(result.stdout.count('无效选择'), 3)
         self.assertNotIn('RESULT:', result.stdout)
@@ -163,7 +163,7 @@ class RealSubmenuNavigation(unittest.TestCase):
             input=inputs, capture_output=True, text=True, env=env, timeout=10)
 
     def test_zero_returns_once_then_next_main_action_works(self):
-        for menu in ('22', '28', '30', '31'):
+        for menu in ('22', '28', '30', '31', '32'):
             with self.subTest(menu=menu):
                 result = self.run_menu(menu + '\n0\n2\n0\n0\n')
                 self.assertEqual(result.returncode, 0, result.stderr)
@@ -199,7 +199,7 @@ class RealSubmenuNavigation(unittest.TestCase):
     def test_real_results_still_wait_after_submenu_action(self):
         for menu, choice, marker in [('22', '2', 'DRAFT_SUMMARY'),
                                     ('28', '6', 'PROTOCOLS'),
-                                    ('31', '1', '无需重启')]:
+                                    ('31', '1', '无需重启'), ('32', '1', '立即巡检')]:
             with self.subTest(menu=menu):
                 result = self.run_menu(menu + '\n' + choice + '\n17\n0\n0\n')
                 self.assertEqual(result.returncode, 0, result.stderr)
@@ -209,7 +209,7 @@ class RealSubmenuNavigation(unittest.TestCase):
                 self.assertEqual(result.stdout.count('多节点管理'), 2)
 
     def test_invalid_submenu_input_retries_without_leaving(self):
-        for menu in ('22', '28', '30', '31'):
+        for menu in ('22', '28', '30', '31', '32'):
             with self.subTest(menu=menu):
                 result = self.run_menu(menu + '\ninvalid\n99\n0\n0\n')
                 self.assertEqual(result.returncode, 0, result.stderr)

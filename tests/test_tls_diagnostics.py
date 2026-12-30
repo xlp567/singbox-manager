@@ -44,3 +44,11 @@ class TlsDiagnostics(unittest.TestCase):
         with mock.patch.object(engine.pathlib.Path, 'glob', return_value=['test.crt']), \
                 mock.patch.object(engine, 'run_text', return_value=''):
             self.assertIn('无法解析', engine.cert_status('node.example.com'))
+
+    def test_dashboard_uses_current_issuer_not_an_old_cache(self):
+        for ca,part in (('letsencrypt','acme-v02.api.letsencrypt.org-directory'),
+                        ('zerossl','acme.zerossl.com-v2-dv90')):
+            with mock.patch.object(engine.pathlib.Path,'is_file',return_value=True), \
+                    mock.patch.object(engine,'run_text',return_value='notAfter=Jan  1 00:00:00 2001 GMT') as query:
+                engine.cert_status('node.example.com',ca)
+                self.assertIn(part,query.call_args[0][0][-1])

@@ -1,5 +1,21 @@
 # Changelog / 更新记录
 
+## v3.8.0
+
+### 中文
+
+- 新装管理器会启用每小时证书巡检。旧版通过菜单 **30 → 2** 升级后，再打开一次 `sbm`，或执行 `sbm cert install`。已知独立版通过四项文件核对后原位接管。遇到同名外部文件时保留原文件并提示。
+- 菜单 **32** 提供状态、立即巡检和组件修复。命令行使用 `sbm cert status`、`sbm cert check`、`sbm cert install`。无托管 ACME 节点时跳过检查。
+- 核对签发账户、证书有效期、续期计划、近期错误及本机 TCP 实际证书。发现异常时提供处理提示，并通过本机日志和支持动态 MOTD 的 SSH 登录页提醒。UDP 入口不作在线握手判定。
+- 自动续期仍由 sing-box 执行。巡检不删除缓存、不重签证书、不改节点、不重启代理。变更签发机构或账户时，发布预览会提示核查续期归属。
+
+### English
+
+- Fresh installs enable hourly certificate checks. After updating an older manager via **30 → 2**, reopen `sbm` once or run `sbm cert install`. Adoption of the known standalone monitor requires four matching files. Conflicting third-party files are left intact.
+- Menu **32** and `sbm cert status|check|install` show status, run a check or repair the monitor. Hosts without an enabled managed ACME node skip certificate checks.
+- Check issuer account ownership, expiry, the renewal schedule, recent errors and the certificate served by local TCP listeners. Warnings appear locally and on SSH login where dynamic MOTD is enabled. No live UDP handshake is inferred.
+- sing-box still renews certificates. Checks never purge caches, request issuance, modify nodes or restart the proxy. Change previews flag issuer and account changes.
+
 ## v3.7.5
 
 ### 中文

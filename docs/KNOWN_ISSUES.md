@@ -1,6 +1,6 @@
 # 已知问题与限制 / Known issues and limits
 
-本文对应 v3.7.5。旧问题保留各自的历史结论。各版本的验证范围以[公开验证摘要](../reports/PUBLIC_VALIDATION.md)和[更新记录](../CHANGELOG.md)为准。
+本文对应 v3.8.0。旧问题保留各自的历史结论。各版本的验证范围以[公开验证摘要](../reports/PUBLIC_VALIDATION.md)和[更新记录](../CHANGELOG.md)为准。
 
 仅校验备份时，旧格式缺少摘要的项目应单独看待。检查更新需要联网。显式执行 `sbm self-update check` 或在已打开的菜单选 **19 → v**、**30 → 5** 时，检查入口遇到待恢复事务会提示并退出。无参数启动仍会先处理恢复。
 
@@ -8,6 +8,8 @@
 
 | 状态 | 未完成项及影响 |
 |---|---|
+| 巡检安装 | 使用旧管理器升级后需重开一次 `sbm`，纯 CLI 可执行 `sbm cert install`。无法确认归属的同名文件可能阻止接管，请先核实来源。 |
+| 证书续期 | 巡检负责本机检查和告警，实际续期由 sing-box ACME 负责。SSH 提示取决于系统登录消息设置，无外部推送。无 ACME 节点时跳过，纯 UDP / QUIC 仍须外部客户端验证。见[告警处理](USER_GUIDE.zh-CN.md#证书巡检与续期告警)。 |
 | 访问范围 | 通过节点可访问 VPS 公网地址上的所有可达服务，适用于所有节点用户。客户端需将流量交给节点。面板域名按 DNS 连接，旧例外中的固定 IP 随迁移移除。仅监听回环或内网的服务仍无法由节点直接访问。 |
 | 迁移与回退 | 主菜单、概况及菜单 31 反映磁盘配置。旧规则保留至确认 **31 → 1** 或提交下一次节点配置。管理器回退前先经 **19** 恢复迁移前的配置和运行版本。 |
 | 检查范围 | **30 → 5** 仅在管理器版本与最新签名正式版相同时，逐一对照签名摘要。跨版本检查只比较本地副本，不能据此确认本机版本的来源。 |
@@ -33,7 +35,9 @@ v3.6.0 已修复：BBR 原设置恢复、APT 公钥指纹固定、审计日志�
 
 ## English
 
-This document covers v3.7.5. Earlier findings retain their historical scope. See [validation records](../reports/PUBLIC_VALIDATION.md) and the [changelog](../CHANGELOG.md) for version-specific coverage.
+This document covers v3.8.0. Earlier findings retain their historical scope. See [validation records](../reports/PUBLIC_VALIDATION.md) and the [changelog](../CHANGELOG.md) for version-specific coverage.
+
+After an upgrade from an older manager, reopen `sbm` once or run `sbm cert install` from the CLI. Inspect conflicting files before replacing them. The monitor checks locally and reports problems. The sing-box ACME client handles renewal. SSH warnings require login messages to be enabled. There is no external notification. Checks skip hosts without ACME nodes. UDP/QUIC-only nodes still need an external client test. See [renewal alerts](USER_GUIDE.en.md#certificate-checks-and-renewal-alerts).
 
 Legacy backups without digests are reported separately. Update checks require network access. Explicit `sbm self-update check` and **19 → v** or **30 → 5** in an open menu report pending recovery and exit the check. Normal startup still processes recovery first.
 

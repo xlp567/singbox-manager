@@ -11,15 +11,15 @@ class Entrypoints(unittest.TestCase):
             for number,command in [(15,'start'),(16,'stop'),(17,'restart')]:
                 self.assertIn(f'{number}) service_action {command};;',s)
 
-    def test_all_27_menu_actions_preserved(self):
+    def test_management_actions_1_to_32_preserved(self):
         s=(ROOT/'src/manager-core.sh').read_text()
         menu=s.split("cat <<'MENU'",1)[1].split('\nMENU',1)[0]
-        self.assertEqual(set(map(int,re.findall(r'(?<!\d)(\d+)\s',menu))),set(range(32)))
+        self.assertEqual(set(map(int,re.findall(r'(?<!\d)(\d+)\s',menu))),set(range(33)))
         action=s.split('action() (',1)[1].split('\nmain() {',1)[0]
         cases=set()
         for group in re.findall(r'(?:^|;;)\s*([0-9|]+)(?:\|(?:dash|paths))?\)',action,re.M):
             cases.update(map(int,group.split('|')))
-        self.assertEqual(cases,set(range(1,32)))
+        self.assertEqual(cases,set(range(1,33)))
 
     def test_help_version_run_without_root_or_dependencies(self):
         version=re.search(r'^SBM_VERSION=(\S+)$',(ROOT/'src/manager-core.sh').read_text(),re.M)[1]

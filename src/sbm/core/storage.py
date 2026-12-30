@@ -209,19 +209,19 @@ def _preview_nodes(path):
         if not isinstance(key, str) or not key or key in result:
             fail('节点标识缺失或重复')
         result[key] = (position, node)
-    return result
+    return result, data.get('acme')
 
 
 def publish_preview(before_path, candidate_path):
     """Describe only node changes. Configurations and credentials stay on disk."""
     try:
-        after = _preview_nodes(candidate_path)
+        after, new_acme = _preview_nodes(candidate_path)
     except (OSError, ValueError):
         raise ValueError('待发布节点清单无法核对，请检查草稿') from None
     enabled = sum(node['enabled'] for _, node in after.values())
     lines = [f'节点发布预览（发布后启用 {enabled} / 共 {len(after)}）']
     try:
-        before = _preview_nodes(before_path)
+        before, old_acme = _preview_nodes(before_path)
     except (OSError, ValueError):
         # A first install, legacy migration or reinitialization may lack a
         # usable model. Never claim all existing nodes are new in that case.
@@ -252,6 +252,11 @@ def publish_preview(before_path, candidate_path):
             lines.append(f"  新增第 {position} 项（{'启用' if new['enabled'] else '停用'}）")
     if len(lines) == 1:
         lines.append('节点无变更。')
+    if old_acme != new_acme:
+        lines.append('共用证书设置有变更。')
+        if isinstance(old_acme, dict) and isinstance(new_acme, dict) and any(
+                old_acme.get(k) != new_acme.get(k) for k in ('provider', 'email')):
+            lines.append('警告：签发机构或账户邮箱将变更，旧证书可能无法续期。请先核对签发账户并备份 ACME 目录。')
     return '\n'.join(lines)
 
 

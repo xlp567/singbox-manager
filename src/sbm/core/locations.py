@@ -19,6 +19,12 @@ def inventory(conf,state,runtime,drop,exports,data,shortcut,script,unit):
            ('管理脚本历史备份',s/'manager-backups'),('脚本升级恢复标记',s/'manager-update-pending.json'),
            ('GitHub 升级源',s/'update-source.json'),('GitHub 私有仓库只读令牌',s/'github-token'),
            ('GitHub 首次安装记录',s/'install-origin.json'),
+           ('证书巡检程序','/usr/local/libexec/sbm-renewal-check'),
+           ('证书巡检服务','/etc/systemd/system/sbm-renewal-check.service'),
+           ('证书巡检定时器','/etc/systemd/system/sbm-renewal-check.timer'),
+           ('证书巡检结果','/var/lib/sbm-renewal-check/status'),
+           ('巡检组件记录','/var/lib/sbm-renewal-check/managed.json'),
+           ('证书 SSH 登录提醒','/etc/update-motd.d/92-sbm-renewal-check'),
            ('ACME 证书与账户数据',d/'acme'),('systemd 管理器覆盖文件',drop)]
     if unit:paths.append(('systemd 主服务文件',unit))
     rows=[]

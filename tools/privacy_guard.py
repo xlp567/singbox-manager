@@ -23,6 +23,10 @@ POLICY_NETWORKS={'224.0.0.0/4','ff00::/8','64:ff9b::/96','64:ff9b:1::/48','2002:
 BARE_HOST=re.compile(r'(?<![A-Za-z0-9_.-])(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+(?:com|net|org|io|cloud|me|xyz|cn|dev|app|top|cc|info|online|site|co|uk|de|jp|us|ru)(?![A-Za-z0-9_.-])',re.I)
 
 
+def public_host(host):
+    return host == 'acme.zerossl.com' or any(host == item or host.endswith('.'+item) for item in PUBLIC_HOSTS)
+
+
 def scan_text(path, text, private_values=(), depth=0):
     findings = []
     def add(line, category):
@@ -44,16 +48,16 @@ def scan_text(path, text, private_values=(), depth=0):
         if re.search(r'''["']ssh[_-]?port["']\s*:\s*(?!22\b)[0-9]{2,5}\b(?=\s*[,}]|\s*$)''', line, re.I):
             add(number, 'literal-ssh-port')
         for host in re.findall(r'''["'](?:server_name|hostname|server|host|target)["']\s*:\s*["']([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)["']''', line):
-            if not V4.fullmatch(host) and not any(host == allowed or host.endswith('.'+allowed) for allowed in PUBLIC_HOSTS):
+            if not V4.fullmatch(host) and not public_host(host):
                 add(number, 'unreviewed-node-host')
         for host in re.findall(r'https?://([A-Za-z0-9.-]+)', line):
-            if not any(host == allowed or host.endswith('.'+allowed) for allowed in PUBLIC_HOSTS):
+            if not public_host(host):
                 try: ipaddress.ip_address(host)
                 except ValueError: add(number, 'unreviewed-url-host')
         for match in BARE_HOST.finditer(line):
             host=match[0].lower()
             if line[match.end():].lstrip().startswith('('):continue
-            if not any(host==allowed or host.endswith('.'+allowed) for allowed in PUBLIC_HOSTS):
+            if not public_host(host):
                 add(number,'unreviewed-bare-host')
         for value in private_values:
             literal = bool(re.search(r'(?<!\d)'+re.escape(value)+r'(?!\d)',line)) if value.isdigit() else value in line

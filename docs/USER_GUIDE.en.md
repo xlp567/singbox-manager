@@ -32,9 +32,45 @@ Run `sbm` for later use. If a download fails, check connectivity, DNS, system ti
 
 For ACME, point the domain's A/AAAA records to the server and disable incompatible CDN proxying. HTTP-01 needs public TCP 80; TLS-ALPN-01 needs public TCP 443, including during renewals. Configure the cloud and host firewalls yourself. Use **8** for shared certificates and **12 / 26** for status.
 
+### Certificate checks and renewal alerts
+
+**The built-in sing-box ACME client issues and renews certificates.** Starting with v3.8.0, a separate `sbm-renewal-check.timer` runs an hourly local check. The monitor never requests a certificate, deletes the cache, edits nodes or restarts the proxy. Closing the menu or disconnecting SSH leaves the timer running.
+
+Fresh installations enable the monitor automatically. After upgrading via GitHub or SSH, exit the old menu and reopen `sbm` once. The new manager installs the monitor or adopts a recognized standalone installation. For CLI-only operation, run `sbm cert install` first. Viewing status or checking for manager updates does not install components.
+
+| Action | CLI | When to use it |
+|---|---|---|
+| Open **32** | `sbm cert status` | Inspect the timer and most recent result. A fresh installation may be waiting for its first run. |
+| **32 → 1** | `sbm cert check` | Run a check now, including after node changes, restores or troubleshooting. |
+| **32 → 2** | `sbm cert install` | Install or repair the monitor. If files conflict, establish who owns them before replacing anything. |
+| **32 → 0** | — | Return to the main menu. |
+
+**Reading the result**
+
+- `OK` means the checks available on this host passed. For supported local TCP listeners, the monitor checks the served certificate against the one on disk. On UDP/QUIC-only hosts it verifies the cached chain. Test the actual handshake remotely with a compatible client. Timestamps use UTC.
+- `SKIP` means this run was skipped. This can happen when no managed configuration exists, no ACME node is enabled, or the service is stopped. Automatic renewal pauses while sing-box is stopped.
+- `ALERT` calls for investigation. Causes include an account mismatch, missing account or certificate cache, renewal errors logged by the current service instance within the last 75 minutes, or 21 days or less until expiry. When the cache contains a scheduled renewal time (ARI), the monitor also warns if the certificate has not changed 24 hours after that time.
+
+**Responding to alerts**
+
+1. Read `sbm cert status`. If the result is missing or more than three hours old, inspect the timer and retry with **32 → 1**. SSH warnings depend on the host's login message settings. No external notification is sent.
+2. For an account mismatch, first back up `/var/lib/sing-box/acme/` privately. Compare the configured issuer and account with the account that obtained the certificate. Matching email addresses do not prove account identity. If that account is available, follow the issuer's recovery process to restore the association. If recovery is impossible, check domain validation and plan a controlled replacement. Keep the cache and client verification intact. Avoid repeated issuance attempts.
+3. If validation fails, check DNS, system time, challenge ports and firewalls. Leave other services running. After repairs, rerun the check and test an external client.
+
+Use these commands to review the timer and its log. Menu **13** shows the sing-box log for ACME details. Keep raw logs private.
+
+```bash
+systemctl list-timers sbm-renewal-check.timer
+journalctl -u sbm-renewal-check.service -n 10 --no-pager
+```
+
+**Recovery and removal**
+
+Regular **18 / 19** snapshots exclude the ACME cache. After rolling back the manager with **30 → 3**, check the monitor and certificate separately. An older manager may lack menu **32**. **21** uninstalls the runtime and removes managed monitor components while retaining nodes and certificates. Avoid using it to resolve a renewal alert.
+
 ## 3. Daily node management
 
-Interactive results (node lists, client exports, diagnostics and other actions) remain visible until you enter **0** to return to the main menu. Enter **0** at the main menu to exit. Other input on a result page cannot launch an action. In submenus **22 / 28 / 30 / 31**, **0** returns directly to the main menu without another acknowledgement; invalid choices retry only the current prompt. Live logs still return with **Ctrl+C**. Direct commands such as `sbm list` print their output and exit without waiting.
+Interactive results (node lists, client exports, diagnostics and other actions) remain visible until you enter **0** to return to the main menu. Enter **0** at the main menu to exit. Other input on a result page cannot launch an action. In submenus **22 / 28 / 30 / 31 / 32**, **0** returns directly to the main menu without another acknowledgement; invalid choices retry only the current prompt. Live logs still return with **Ctrl+C**. Direct commands such as `sbm list` print their output and exit without waiting.
 
 Use **2** to list nodes, **3** to add, **4** to edit, **5** to enable/disable, **6** to remove, and **7** to rotate credentials. Use **9** to export client configurations and QR codes, then import a compatible format into your client and perform an actual connection test.
 
@@ -60,6 +96,8 @@ Menu **24** previews old backup/runtime cleanup. Menu **29** or `sbm paths` show
 | Draft | `/var/lib/singbox-manager/draft.json` |
 | Complete snapshots | `/var/lib/singbox-manager/backups/` |
 | Manager history | `/var/lib/singbox-manager/manager-backups/` |
+| ACME certificate and account cache | `/var/lib/sing-box/acme/` |
+| Latest certificate check | `/var/lib/sbm-renewal-check/status` |
 | Client exports | `/var/lib/singbox-manager/exports/` |
 | Logs | `journalctl -u sing-box -n 100 --no-pager` |
 
@@ -97,7 +135,7 @@ Menu **23** backs up before reinitializing an incomplete installation or externa
 | 26 | Host overview | 27 | BBR switch, host-wide TCP settings |
 | 28 | Protocol discovery/modules | 29 | File locations |
 | 30 | Manager checks, updates and rollback | 31 | VPS access and egress migration |
-| 0 | Exit | | |
+| 32 | Certificate checks and monitor repair | 0 | Exit |
 
 ## 8. CLI and protocol extensions
 
@@ -109,6 +147,8 @@ sbm list
 sbm validate
 sbm backup
 sbm paths --json
+sbm cert status
+sbm cert check
 sbm protocols
 sbm protocol discover
 sbm protocol create
@@ -298,7 +338,7 @@ BBR recovery is tested using a sysctl double, not a live kernel. This version ha
 
 ### v3.6.7 first-installation fix
 
-If the older entry reports `File or stream is not seekable` after signature verification and `sbm` is absent, installation has not reached its write stage. This was a terminal-opening bug; reinstalling the OS, installing similarly named commands or rebooting is unnecessary for this error. Rerun the documented one-line command to fetch the corrected release, then enter `yes` at confirmation. This installs only the manager, without creating nodes or restarting proxies.
+If the older entry reports `File or stream is not seekable` after signature verification and `sbm` is absent, installation has not reached its write stage. This was a terminal-opening bug; reinstalling the OS, installing similarly named commands or rebooting is unnecessary for this error. Rerun the documented one-line command to fetch the corrected release, then enter `yes` at confirmation. This installs the manager without creating nodes or restarting proxies.
 
 ## v3.6.8
 

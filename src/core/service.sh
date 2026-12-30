@@ -173,5 +173,8 @@ uninstall_action() {
     apt-get remove -y sing-box
     rm -f "$DROP" /etc/apt/preferences.d/singbox-manager
     systemctl daemon-reload
+    if watch_context; then
+        engine watch remove || say '警告：巡检组件未移除，请检查菜单 32。' >&2
+    fi
     say '软件包已卸载。管理数据及运行版本文件保留，便于重装/回退；服务已停用。'
 }

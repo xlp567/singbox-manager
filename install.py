@@ -314,6 +314,13 @@ def install(stage,token,origin,root='/root',shortcut='/usr/local/bin/sbm',state=
             for p in metadata:p.unlink(missing_ok=True)
             (state/'manager-update-pending.json').unlink(missing_ok=True)
             raise
+        # Called only after verification and consent, while the installation lock is held.
+        if (root, shortcut, state) == tuple(map(pathlib.Path, ('/root','/usr/local/bin/sbm','/var/lib/singbox-manager'))):
+            try:
+                check=subprocess.run([sys.executable,str(pathlib.Path(stage)/'engine.pyz'),'watch','install'],timeout=120)
+                if check.returncode:print('证书巡检组件未启用，请打开菜单 32 检查。',file=sys.stderr)
+            except (OSError,subprocess.SubprocessError):
+                print('巡检安装状态待核实，请打开菜单 32 检查。',file=sys.stderr)
         return receipt
     finally:os.close(fd)
 
@@ -338,7 +345,7 @@ def main(token=None,release=None,confirmed=False):
     with tempfile.TemporaryDirectory(prefix='sbm-install-') as stage:
         info=prepare(stage,token,release)
         print('已验证签名：正式 Release '+info['tag']+'；仓库 '+REPOSITORY+'；提交 '+info['commit'])
-        print('安装 /root/singbox-manager.sh 和快捷命令 sbm，并保存此仓库的后续升级设置。')
+        print('安装 /root/singbox-manager.sh 和快捷命令 sbm，保存升级设置，启用每小时证书巡检和 SSH 登录提醒。')
         answer='yes' if confirmed else ''
         if not confirmed:
             # Separate streams: buffered r+ requires seeking, which a terminal cannot do.

@@ -15,6 +15,9 @@ def main():
     if command=='release-query-status':
         from .core.release_fetch import status
         status(*args);return
+    if command=='watch':
+        from .core.watch_install import main as manage_watch
+        sys.exit(manage_watch(args))
     if command=='manager-update':
         from .core.self_update import command as update_command
         return update_command(args)
