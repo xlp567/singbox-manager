@@ -31,6 +31,10 @@ class Problem(Exception):
     """Only constant, sanitized messages may leave this module."""
 
 
+class BadCertificate(Problem):
+    """A listener is reachable but the certificate was rejected."""
+
+
 def need(value, message):
     if not value:
         raise Problem(message)
@@ -134,7 +138,7 @@ def tls_leaf(host, node):
             with context.wrap_socket(conn, server_hostname=host) as tls:
                 return tls.getpeercert(True)
     except ssl.SSLCertVerificationError:
-        raise Problem('实际服务证书校验失败，请检查有效期、域名与证书链') from None
+        raise BadCertificate('实际服务证书校验失败，请检查有效期、域名与证书链') from None
     except OSError:
         raise Problem('本机 TLS 握手失败，请检查监听和服务日志') from None
 

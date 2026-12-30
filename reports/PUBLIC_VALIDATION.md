@@ -2,6 +2,19 @@
 
 原始日志、真实地址、SSH 端口、主机名、节点域名、登录资料及备份位置仅保存在私有目录；以下只发布能力与结果。
 
+## v3.8.1
+
+- 本机 600 项自动化测试、Bash 语法、ShellCheck 和分发摘要检查通过。覆盖新装默认关闭、确认与取消、证书账户绑定、异常复核、申请冷却、文件权限、备份完整性、半途写入及回滚失败保留恢复记录。
+- 授权 Debian 练手机上，使用真实 sing-box、临时 systemd 服务、隔离缓存和本地模拟 ACME 签发机构。新旧证书分别完成受信任的本机握手。自动补签测试模拟证书记录与签发账户不一致，复核后以已有账户取得新证书并验证实际服务。另验证账户密钥缺失时从已校验备份恢复且未下新订单。
+- 换证后注入错误握手结果，核对原文件摘要和恢复后的握手。模拟切换中断后读取事务记录并恢复。另通过指定备份恢复、冷却期阻止重复申请、拒绝有效期更短的候选证书。练手机原节点不参与故障注入。
+- 模拟签发机构预先授权测试订单，复核等待使用测试时间。未向公网签发机构申请证书或验证实际挑战，也未等待下一次自然续期。只读巡检与独立自动修复均不能保证外网可达。
+
+Local checks passed 600 automated tests, Bash syntax, ShellCheck and distribution checksums. Coverage includes opt-in consent, cancellation, issuer binding, observation windows, request limits, permissions, backup integrity, interrupted writes and retaining a recovery journal after rollback fails.
+
+On an authorized Debian practice host, a real sing-box runtime and disposable systemd unit used an isolated cache and a local mock ACME server. Tests verified trusted TLS handshakes before and after replacement, automatic reissuance after an account mismatch, recovery of a missing account key from a verified backup without a new order, rollback on an injected health failure, interrupted activation recovery, selected backup restore, cooldown enforcement and rejection of a shorter-lived candidate. No faults were injected into live nodes.
+
+The mock issuer pre-authorized test orders. The observation clock was advanced for testing. Public CA validation, real issuance and the next natural renewal were not tested.
+
 ## v3.8.0
 
 - 本机通过 501 项测试、Bash 语法、ShellCheck 和分发摘要。授权 Debian 练手机通过 499 项，缺少 Git 的两项用例仅在本机运行。

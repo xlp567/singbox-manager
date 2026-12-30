@@ -1,6 +1,6 @@
 # 已知问题与限制 / Known issues and limits
 
-本文对应 v3.8.0。旧问题保留各自的历史结论。各版本的验证范围以[公开验证摘要](../reports/PUBLIC_VALIDATION.md)和[更新记录](../CHANGELOG.md)为准。
+文档对应版本为 v3.8.1。旧问题保留各自的历史结论。各版本的验证范围以[公开验证摘要](../reports/PUBLIC_VALIDATION.md)和[更新记录](../CHANGELOG.md)为准。
 
 仅校验备份时，旧格式缺少摘要的项目应单独看待。检查更新需要联网。显式执行 `sbm self-update check` 或在已打开的菜单选 **19 → v**、**30 → 5** 时，检查入口遇到待恢复事务会提示并退出。无参数启动仍会先处理恢复。
 
@@ -10,6 +10,8 @@
 |---|---|
 | 巡检安装 | 使用旧管理器升级后需重开一次 `sbm`，纯 CLI 可执行 `sbm cert install`。无法确认归属的同名文件可能阻止接管，请先核实来源。 |
 | 证书续期 | 巡检负责本机检查和告警，实际续期由 sing-box ACME 负责。SSH 提示取决于系统登录消息设置，无外部推送。无 ACME 节点时跳过，纯 UDP / QUIC 仍须外部客户端验证。见[告警处理](USER_GUIDE.zh-CN.md#证书巡检与续期告警)。 |
+| 证书修复 | 新装和旧版升级均需在 **32 → 3** 单独授权自动修复。补签要求已有有效账户，域名需能核对到本机公网地址。无法确认地址、验证端口冲突或触发限流都可能阻止补签。切换或恢复证书可能暂时中断 sing-box。 |
+| 备份范围 | **18 / 19** 不备份或恢复 ACME 缓存。请用 **32 → 7** 查看和恢复独立的证书备份。备份含私钥，严格限制访问。 |
 | 访问范围 | 通过节点可访问 VPS 公网地址上的所有可达服务，适用于所有节点用户。客户端需将流量交给节点。面板域名按 DNS 连接，旧例外中的固定 IP 随迁移移除。仅监听回环或内网的服务仍无法由节点直接访问。 |
 | 迁移与回退 | 主菜单、概况及菜单 31 反映磁盘配置。旧规则保留至确认 **31 → 1** 或提交下一次节点配置。管理器回退前先经 **19** 恢复迁移前的配置和运行版本。 |
 | 检查范围 | **30 → 5** 仅在管理器版本与最新签名正式版相同时，逐一对照签名摘要。跨版本检查只比较本地副本，不能据此确认本机版本的来源。 |
@@ -19,7 +21,7 @@
 | 兼容边界 | 旧版已经清理的审计尾段没有保留边界证据，仍会提示无法核实；不能事后证明为何缺失。新版格式 4 的轮转日志不能由旧管理器读取，回退不会转换审计格式。 |
 | 恢复边界 | 缺失审计记录不能靠 repair 重建；需恢复相符的私有备份。修复隔离的封存段不自动清理，保留证据也会占用磁盘。 |
 | 使用限制 | BBR 原设置无法恢复时会保留记录并返回失败；菜单 27 可重试，但不能保证内核接受原参数，需人工排查。 |
-| 使用限制 | 公网检测源全部不可达且网卡无公网地址时，需要管理员用 `sbm security public-ip add` 确认地址；确认列表只用于节点地址核对。 |
+| 使用限制 | 公网检测源全部不可达且网卡无公网地址时，需要管理员用 `sbm security public-ip add` 确认地址。确认列表同时用于节点地址核对和补签前的 DNS 检查。 |
 | 使用限制 | v3.6.3 起每个 UDP 会话只能发往首包通过检查的一个目的地，依赖全锥形 NAT 的应用可能无法连接。旧版的 UDP 验收覆盖 SOCKS 和 Shadowsocks 入站，其他协议的测试情况见对应版本记录。 |
 | 工具边界 | 隐私规则不能识别任意未知账号、少见域名或内部名称；正式发布必须结合非空私有精确匹配清单与人工复核。完整历史 / Release 下载审计尚未接入自动 CI。 |
 
@@ -35,9 +37,11 @@ v3.6.0 已修复：BBR 原设置恢复、APT 公钥指纹固定、审计日志�
 
 ## English
 
-This document covers v3.8.0. Earlier findings retain their historical scope. See [validation records](../reports/PUBLIC_VALIDATION.md) and the [changelog](../CHANGELOG.md) for version-specific coverage.
+Document scope is v3.8.1. Earlier findings retain their historical scope. See [validation records](../reports/PUBLIC_VALIDATION.md) and the [changelog](../CHANGELOG.md) for version-specific coverage.
 
 After an upgrade from an older manager, reopen `sbm` once or run `sbm cert install` from the CLI. Inspect conflicting files before replacing them. The monitor checks locally and reports problems. The sing-box ACME client handles renewal. SSH warnings require login messages to be enabled. There is no external notification. Checks skip hosts without ACME nodes. UDP/QUIC-only nodes still need an external client test. See [renewal alerts](USER_GUIDE.en.md#certificate-checks-and-renewal-alerts).
+
+Both new and upgraded hosts require opt-in through **32 → 3** for automatic repair. Reissuance needs an existing valid account. Unverifiable DNS records, occupied challenge ports and rate limits may prevent issuance. Public addresses confirmed with `sbm security public-ip` are used for both node address checks and DNS checks before reissuance. Switching or restoring certificates can briefly interrupt sing-box. Use **32 → 7** to review and restore dedicated certificate backups. They contain private keys and require restricted access.
 
 Legacy backups without digests are reported separately. Update checks require network access. Explicit `sbm self-update check` and **19 → v** or **30 → 5** in an open menu report pending recovery and exit the check. Normal startup still processes recovery first.
 

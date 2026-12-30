@@ -25,6 +25,17 @@ def inventory(conf,state,runtime,drop,exports,data,shortcut,script,unit):
            ('证书巡检结果','/var/lib/sbm-renewal-check/status'),
            ('巡检组件记录','/var/lib/sbm-renewal-check/managed.json'),
            ('证书 SSH 登录提醒','/etc/update-motd.d/92-sbm-renewal-check'),
+           ('证书自动修复服务','/etc/systemd/system/sbm-cert-repair.service'),
+           ('证书自动修复定时器','/etc/systemd/system/sbm-cert-repair.timer'),
+           ('证书与签发账户备份',s/'cert-repair/backups'),
+           ('证书自动修复策略',s/'cert-repair/policy.json'),
+           ('证书修复历史',s/'cert-repair/history.jsonl'),
+           ('证书切换恢复记录',s/'cert-repair/pending.json'),
+           ('证书修复组件记录',s/'cert-repair/units.json'),
+           ('证书修复组件事务',s/'cert-repair/units-pending.json'),
+           ('证书申请冷却记录',s/'cert-repair/orders.json'),
+           ('自动切换冷却记录',s/'cert-repair/activation.json'),
+           ('证书异常复核记录',s/'cert-repair/observed.json'),
            ('ACME 证书与账户数据',d/'acme'),('systemd 管理器覆盖文件',drop)]
     if unit:paths.append(('systemd 主服务文件',unit))
     rows=[]

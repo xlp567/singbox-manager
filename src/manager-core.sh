@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# singbox-manager v3.8.0 - transactional core and independent protocol adapters
+# singbox-manager v3.8.1 - transactional core and independent protocol adapters
 # Single-file distribution: Bash service/transaction layer + bundled modular Python config engine.
 # Official APT provides the base service; verified official release binaries are staged
 # independently so changing runtime versions can be rolled back without downgrading dpkg.
@@ -15,7 +15,7 @@ DROP=/etc/systemd/system/sing-box.service.d/90-singbox-manager.conf
 EXPORTS=$STATE/exports
 DATA=/var/lib/sing-box
 # Not VERSION: sourcing /etc/os-release in require_host would overwrite it.
-SBM_VERSION=3.8.0
+SBM_VERSION=3.8.1
 SHORTCUT=/usr/local/bin/sbm
 # Used by service.sh bundled below; tests redirect them.
 # shellcheck disable=SC2034
@@ -127,7 +127,7 @@ security_action() {
             show) engine public-ip "$STATE" show;;
             add|remove) [[ -n ${3:-} ]] || die '请提供公网 IP。'
                 local verb=加入; [[ $2 == add ]] || verb=移出
-                confirm "将 ${3} ${verb}已确认公网地址（只用于节点地址核对，不改节点、不重启服务）" || return 0
+                confirm "将 ${3} ${verb}已确认公网地址（用于节点及证书 DNS 核对，不改节点、不重启服务）" || return 0
                 engine public-ip "$STATE" "$2" "$3";;
             clear) confirm '清空已确认公网地址' || return 0; engine public-ip "$STATE" clear;;
             *) die '公网地址操作无效（show / add / remove / clear）。';;
@@ -162,7 +162,10 @@ require_host() {
     done
     install -d -m 700 "$STATE" "$BACKUPS" "$RUNTIME" "$RUNTIME/releases"
     exec 9>"$STATE/manager.lock"
-    flock -n 9 || die '已有另一个管理脚本运行。'
+    if ! flock -n 9; then
+        if [[ ${1:-} == auto ]]; then say '管理器忙，延后至下一轮复查。'; exit 0; fi
+        die '已有另一个管理脚本运行。'
+    fi
     # Holding the lock means any leftover work directory is from an interrupted run.
     find "$STATE" -mindepth 1 -maxdepth 1 -type d -name 'tmp.*' -exec rm -rf -- {} + 2>/dev/null || true
     [[ ${1:-interactive} != interactive ]] || say "系统：${PRETTY_NAME}；架构：$(dpkg --print-architecture)"
@@ -603,7 +606,8 @@ singbox-manager v$SBM_VERSION
               purge-archives（永久清空已归档草稿）
   paths       显示运行文件、配置、草稿、备份、证书和日志位置，可加 --json
   self-update 管理脚本升级菜单；local [/root/脚本.sh] / github / check / rollback / configure
-  cert        证书巡检：status 查看 / check 立即检查 / install 安装或修复
+  cert        证书管理：status / check / install / enable / disable / repair / reissue
+              history / backup / backups / restore ID / policy [7|14|21]
   service     服务操作：status / start / stop / restart
   protocols   列出协议模块与版本要求，可加 --json
   protocol    协议菜单；discover [--json] / create [协议名]（官方自动表单）
@@ -640,6 +644,12 @@ action() (
     # Consumed by cleanup() in the bundled transactions.sh module.
     # shellcheck disable=SC2034
     MENU_RETURN_REQUESTED=0 MENU_CANCELLED=0 MENU_RELOAD=0
+    if [[ -e $STATE/cert-repair/pending.json || -L $STATE/cert-repair/pending.json ]]; then
+        case "$1:${2:-}" in
+            cert:auto|cert:recover) ;;
+            *) die '证书事务未完成。请重新打开 sbm 以完成恢复。';;
+        esac
+    fi
     if [[ $1 == self-update && ${2:-menu} == check ]]; then require_inspection_ready; fi
     trap cleanup EXIT
     trap 'exit 130' INT
@@ -683,7 +693,7 @@ action() (
         30) manager_update_action;;
         31) security_action;;
         32) watch_action;;
-        cert) watch_action "$2";;
+        cert) watch_action "$2" "${3:-}";;
         audit-repair) confirm '保留损坏审计原件，开新链并记录旧链最后有效哈希（不改服务）' || return 0; engine audit-repair "$STATE/audit.jsonl";;
         security) shift; security_action "$@";;
         self-update) manager_update_action "${2:-menu}" "${3:-}";;
@@ -725,11 +735,16 @@ main() {
         return
     fi
     if [[ ${1:-} == cert ]]; then
-        (( $#<=2 )) || die '用法：sbm cert status|check|install'
-        case ${2:-status} in status|check|install) ;; *) die '用法：sbm cert status|check|install';; esac
+        case ${2:-status} in
+            status|check|install|enable|disable|repair|reissue|history|backups|backup|auto)
+                (( $#<=2 )) || die '证书操作不接受额外参数。';;
+            restore) [[ $# == 3 && ${3:-} =~ ^[0-9]{19}-[0-9a-f]{12}$ ]] || die '用法：sbm cert restore 备份编号';;
+            policy) [[ $# == 2 || ( $# == 3 && ${3:-} =~ ^(7|14|21)$ ) ]] || die '用法：sbm cert policy [7|14|21]';;
+            *) die '未知证书操作，请使用 sbm help 查看用法。';;
+        esac
         require_inspection_ready
-        require_host cli
-        action cert "${2:-status}"
+        if [[ ${2:-} == auto ]]; then require_host auto; else require_host cli; fi
+        action cert "${2:-status}" "${3:-}"
         return
     fi
     if [[ ${1:-} == security ]]; then
@@ -837,6 +852,10 @@ main() {
     esac
     require_host
     # Recovery is deliberately before the menu; errors must not silently continue.
+    if [[ -e $STATE/cert-repair/pending.json || -L $STATE/cert-repair/pending.json ]]; then
+        require_inspection_ready
+        action cert recover || die '上次证书事务尚未恢复，已保留备份和恢复标记。'
+    fi
     recover_pending || die '未完成事务尚未恢复。'
     action dash || { local dash_rc=$?; (( dash_rc!=76 )) || return 0; }
     # Consumed by cleanup() in the bundled transactions.sh module.
@@ -875,7 +894,7 @@ main() {
 29 文件目录：运行程序 / 配置 / 草稿 / 备份 / 日志
 30 管理脚本：检查更新 / SSH 上传 / GitHub 拉取 / 回退
 31 本机公网访问：SSH / 面板 / 迁移旧出口配置
-32 证书巡检：状态 / 立即检查 / 安装修复
+32 证书管理：巡检 / 自动修复 / 重新申请 / 备份恢复
 0  退出
 MENU
         say '扩展命令：protocols / compat / validate / module-test / runtime / audit（菜单序号保持不变）'

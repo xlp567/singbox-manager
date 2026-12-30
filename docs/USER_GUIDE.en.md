@@ -38,12 +38,22 @@ For ACME, point the domain's A/AAAA records to the server and disable incompatib
 
 Fresh installations enable the monitor automatically. After upgrading via GitHub or SSH, exit the old menu and reopen `sbm` once. The new manager installs the monitor or adopts a recognized standalone installation. For CLI-only operation, run `sbm cert install` first. Viewing status or checking for manager updates does not install components.
 
+**Automatic repair requires separate consent in v3.8.1.** After installation or upgrade, run **32 → 1** on a host with a managed ACME node. If you accept a brief interruption to sing-box connections during certificate replacement, review **32 → 3** and enter `yes` to opt in. Leave repair disabled if you only want alerts.
+
 | Action | CLI | When to use it |
 |---|---|---|
 | Open **32** | `sbm cert status` | Inspect the timer and most recent result. A fresh installation may be waiting for its first run. |
 | **32 → 1** | `sbm cert check` | Run a check now, including after node changes, restores or troubleshooting. |
 | **32 → 2** | `sbm cert install` | Install or repair the monitor. If files conflict, establish who owns them before replacing anything. |
+| **32 → 3** | `sbm cert enable` / `sbm cert disable` | Turn automatic repair on or off. Turning it off leaves monitoring and normal sing-box renewal active. |
+| **32 → 4** | `sbm cert repair` | Diagnose now and repair if the checks indicate a problem that can be fixed. |
+| **32 → 5** | `sbm cert reissue` | Request a replacement certificate manually. Use only when needed, as each attempt counts against the limit. |
+| **32 → 6** | `sbm cert history` | Review repair attempts and any conditions blocking renewal. |
+| **32 → 7** | `sbm cert backups` / `sbm cert backup` / `sbm cert restore ID` | View the list, then enter `b` to back up, `0` to return or a full backup ID to restore. Replace `ID` in the CLI with a listed ID. |
+| **32 → 8** | `sbm cert policy` | View the expiry threshold. Choose 7, 14 (default), or 21 days, for example `sbm cert policy 7`. |
 | **32 → 0** | — | Return to the main menu. |
+
+`sbm cert backup` creates a separate backup immediately. The menu and CLI ask for `yes` to enable or disable repair, change policy, run a repair, reissue or restore. An uncommitted draft blocks enabling repair, certificate replacement and restoration. Review and resolve the draft using **22**.
 
 **Reading the result**
 
@@ -51,22 +61,45 @@ Fresh installations enable the monitor automatically. After upgrading via GitHub
 - `SKIP` means this run was skipped. This can happen when no managed configuration exists, no ACME node is enabled, or the service is stopped. Automatic renewal pauses while sing-box is stopped.
 - `ALERT` calls for investigation. Causes include an account mismatch, missing account or certificate cache, renewal errors logged by the current service instance within the last 75 minutes, or 21 days or less until expiry. When the cache contains a scheduled renewal time (ARI), the monitor also warns if the certificate has not changed 24 hours after that time.
 
+**How automatic repair works**
+
+Enabling repair backs up certificate and account data. A separate `sbm-cert-repair.timer` schedules hourly repair checks. Consent covers the current domain, issuer and account settings. After changing a shared certificate or rotating the account key, check **32** and renew consent if prompted.
+
+The monitor warns with **21 days** remaining. Automatic repair defaults to **14 days** remaining. Other reasons to reassess the certificate include a missed ARI renewal time by more than 24 hours, a missing or broken certificate, or an issuing account mismatch. A temporary network error alone does not trigger reissuance.
+
+Automatic repair waits for two observations of the same issue 30 minutes to three hours apart with unchanged configuration and cache. Choose **32 → 4** for an immediate diagnosis. Manual operations still require safety checks. If a TCP listener serves an old certificate while a valid replacement is on disk, the manager tries to load the replacement first. If the account changed, automatic recovery requires a trusted backup linking the previously authorized account to the current certificate. Otherwise repair pauses for review.
+
+Reissuance uses an existing, authorized ACME account and never registers a new account. The manager's automatic and manual requests share rolling limits of one attempt per 24 hours and two per seven days. The issuer's `Retry-After` interval also applies. Keep the records intact to preserve these safeguards. Automatic activation also has a 24-hour cooldown to prevent repeated restarts. If a menu holds the manager lock, the scheduled task defers until the next run.
+
+Reissuance requires an active sing-box service, an idle ACME cache, synchronized system time, sufficient free space and an available challenge port. All A and AAAA records must point to public addresses of this host. For NAT or floating IPs, verify ownership before using `sbm security public-ip add <public IP>` and remove old entries when addresses change. Never register another host's address to bypass a check.
+
+If issuance is blocked, check **32 → 6** and the system logs. The manager leaves DNS and firewall settings unchanged and never stops 3X-UI or Xray to free a port. Passing local checks cannot guarantee public reachability from the issuer.
+
+Before reissuance, the manager backs up certificate and account data. It requests the replacement in an isolated directory and checks the domain, validity, chain, private key and issuing account. If validation fails, the current certificate stays in place. Switching certificates may briefly interrupt sing-box connections. After startup, the manager checks service stability, the certificate served over TCP and the process listening on UDP. If activation fails, the manager attempts to roll back. Run **32 → 1** afterwards and test each affected endpoint from an external client, especially QUIC handshakes.
+
 **Responding to alerts**
 
 1. Read `sbm cert status`. If the result is missing or more than three hours old, inspect the timer and retry with **32 → 1**. SSH warnings depend on the host's login message settings. No external notification is sent.
-2. For an account mismatch, first back up `/var/lib/sing-box/acme/` privately. Compare the configured issuer and account with the account that obtained the certificate. Matching email addresses do not prove account identity. If that account is available, follow the issuer's recovery process to restore the association. If recovery is impossible, check domain validation and plan a controlled replacement. Keep the cache and client verification intact. Avoid repeated issuance attempts.
-3. If validation fails, check DNS, system time, challenge ports and firewalls. Leave other services running. After repairs, rerun the check and test an external client.
+2. For an account mismatch, first back up `/var/lib/sing-box/acme/` privately. Compare the configured issuer and account with the account that obtained the certificate. Matching email addresses do not prove account identity. Use **32 → 4** to diagnose the problem. If the account or key is missing, check trusted backups first. Keep the cache and client verification intact. Avoid repeated issuance attempts.
+3. If validation fails, check DNS, system time, challenge ports and firewalls. Fix the cause before retrying. If the issuer limits requests, wait until it permits another attempt.
 
 Use these commands to review the timer and its log. Menu **13** shows the sing-box log for ACME details. Keep raw logs private.
 
 ```bash
 systemctl list-timers sbm-renewal-check.timer
 journalctl -u sbm-renewal-check.service -n 10 --no-pager
+# After enabling automatic repair
+systemctl list-timers sbm-cert-repair.timer
+journalctl -u sbm-cert-repair.service -n 10 --no-pager
 ```
 
 **Recovery and removal**
 
-Regular **18 / 19** snapshots exclude the ACME cache. After rolling back the manager with **30 → 3**, check the monitor and certificate separately. An older manager may lack menu **32**. **21** uninstalls the runtime and removes managed monitor components while retaining nodes and certificates. Avoid using it to resolve a renewal alert.
+Regular **18 / 19** snapshots exclude the ACME cache. Keep the separate certificate backups in `/var/lib/singbox-manager/cert-repair/backups/` private. They include account data and private keys. Review the backup identifier in **32 → 7** before restoring. The manager rejects a mismatch in the backup digest, domain, issuer or account settings. A restore may also interrupt sing-box briefly.
+
+Rollback can only recover the previous state. If the original certificate had already expired, clients may still reject it after a successful service restart. If recovery is incomplete, preserve the backups and `cert-repair/pending.json`, then run `sbm` again and follow the recovery prompts.
+
+Before using **30 → 3** to return to a version without repair support, disable automatic repair and make sure no recovery is pending. Afterwards check the monitor and certificate separately. An older manager may lack menu **32**. **21** uninstalls the runtime. Avoid using it to resolve a renewal alert.
 
 ## 3. Daily node management
 
@@ -98,6 +131,7 @@ Menu **24** previews old backup/runtime cleanup. Menu **29** or `sbm paths` show
 | Manager history | `/var/lib/singbox-manager/manager-backups/` |
 | ACME certificate and account cache | `/var/lib/sing-box/acme/` |
 | Latest certificate check | `/var/lib/sbm-renewal-check/status` |
+| Repair policy, history and separate certificate backups | `/var/lib/singbox-manager/cert-repair/` |
 | Client exports | `/var/lib/singbox-manager/exports/` |
 | Logs | `journalctl -u sing-box -n 100 --no-pager` |
 
@@ -135,7 +169,7 @@ Menu **23** backs up before reinitializing an incomplete installation or externa
 | 26 | Host overview | 27 | BBR switch, host-wide TCP settings |
 | 28 | Protocol discovery/modules | 29 | File locations |
 | 30 | Manager checks, updates and rollback | 31 | VPS access and egress migration |
-| 32 | Certificate checks and monitor repair | 0 | Exit |
+| 32 | Certificate checks, repair, reissuance and recovery | 0 | Exit |
 
 ## 8. CLI and protocol extensions
 
@@ -253,7 +287,7 @@ Starting with v3.7.5, connect to a node and use **the VPS public IP or a hostnam
 2. Resolve any existing draft in **22**. Choose **31 → 1** or run `sbm security apply`, review the effects and confirm. If the current rules are already in place, the command reports this and exits without restarting sing-box. The next confirmed node configuration also migrates the old rules. Automatic migration requires an exact match to a recognized template. Manual edits block overwriting.
 3. The manager backs up the current configuration, briefly restarts sing-box and checks service health and node listeners. It attempts a rollback on failure. After applying, test SSH and the panel through your client. To return to an older manager, first restore the pre-migration configuration and runtime with **19**, then roll back the manager with **30 → 3**.
 
-The per-port SSH and panel exception menus and CLI commands have been retired. NAT and floating-IP hosts can still use `sbm security public-ip` for node address checks, as described in section 16. The list is used only for those checks.
+The per-port SSH and panel exception menus and CLI commands have been retired. NAT and floating-IP hosts can still use `sbm security public-ip` for node address checks, as described in section 16. Starting with v3.8.1, the DNS check before reissuance also uses this list. The list does not change egress rules.
 
 ### Remaining egress restrictions
 

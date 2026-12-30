@@ -1,5 +1,21 @@
 # Changelog / 更新记录
 
+## v3.8.1
+
+### 中文
+
+- 菜单 **32** 新增自动修复开关、立即诊断、隔离补签、历史、独立证书及账户备份恢复、临期阈值。新装和旧版升级均默认只巡检。升级后重开 `sbm`，用 **32 → 1** 复核，再按需在 **32 → 3** 输入 `yes` 授权。
+- 修复任务与只读巡检分离。只有绑定的签发机构、域名和账户满足条件时才会处理。首次发现异常后再独立复核，优先复用有效证书或从已验证备份恢复原账户。缺少可信凭据时停止，不注册新账户。
+- 申请前检查 ACME 活动、服务、时间、域名、验证端口和冷却期。管理器共用申请上限为 24 小时 1 次、7 天 2 次，签发机构要求更长等待时继续等候。**32 → 5** 手动补签也使用该额度。
+- 切换前验证证书、私钥、账户、信任链和回滚备份。切换可能短暂中断 sing-box。失败时恢复原文件并检查服务，中断记录供下次恢复。常规菜单 18 / 19 不包含 ACME 缓存，证书备份请使用 **32 → 7** 并严格保密。不会自动改 DNS、防火墙或停用其他服务。
+
+### English
+
+- Menu **32** adds opt-in repair, immediate diagnosis, isolated reissuance, history, dedicated certificate and account backups, restore and expiry thresholds. Fresh installs and upgrades keep repair off by default. Reopen `sbm` after upgrading, run **32 → 1**, then confirm **32 → 3** with `yes` to opt in.
+- Repair runs separately from read-only inspection. It rechecks a persistent fault and binds consent to the provider settings and account. It prefers a usable certificate or a verified backup of the authorized account. It never registers a new account.
+- Preflight checks cover ACME activity, service state, time, DNS, challenge port and cooldown. The manager allows one attempt per 24 hours and two per seven days across manual and scheduled requests. Longer issuer delays take precedence.
+- Validation covers the certificate, key, trust chain, issuer account and rollback snapshot. Switching may briefly interrupt sing-box. Failure triggers rollback and health checks. A journal supports interrupted operations. Regular **18 / 19** snapshots exclude ACME data. Protect the dedicated backups in **32 → 7**. No automatic DNS or firewall changes or termination of unrelated services.
+
 ## v3.8.0
 
 ### 中文

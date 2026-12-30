@@ -169,6 +169,7 @@ bbr_action() {
 uninstall_action() {
     confirm '停用服务并卸载 APT sing-box（保留节点、证书、客户端资料、版本和备份）' || return 0
     snapshot
+    if watch_context && [[ -d $STATE/cert-repair ]]; then engine cert-repair disable; fi
     systemctl disable --now sing-box || true
     apt-get remove -y sing-box
     rm -f "$DROP" /etc/apt/preferences.d/singbox-manager

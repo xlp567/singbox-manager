@@ -15,6 +15,9 @@ def main():
     if command=='release-query-status':
         from .core.release_fetch import status
         status(*args);return
+    if command=='cert-repair':
+        from .core.cert_repair import main as repair
+        sys.exit(repair(args))
     if command=='watch':
         from .core.watch_install import main as manage_watch
         sys.exit(manage_watch(args))

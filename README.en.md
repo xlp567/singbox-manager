@@ -4,13 +4,15 @@
 
 [简体中文](README.md) · English · [English user guide](docs/USER_GUIDE.en.md) · [中文操作手册](docs/USER_GUIDE.zh-CN.md)
 
-![Version](https://img.shields.io/badge/version-3.8.0-blue) [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE) ![Platform](https://img.shields.io/badge/platform-Debian%20%7C%20Ubuntu-informational)
+![Version](https://img.shields.io/badge/version-3.8.1-blue) [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE) ![Platform](https://img.shields.io/badge/platform-Debian%20%7C%20Ubuntu-informational)
 
 [Official project releases and downloads](https://github.com/xlp567/singbox-manager/releases/latest) include source, the standalone manager, installation entries, SHA-256 manifest and Ed25519 signature.
 
 [Known issues and limits](docs/KNOWN_ISSUES.md)
 
-**New in v3.8.0** — Fresh installations enable hourly certificate checks. On existing hosts, update via **30 → 2**, run `sbm` again, then open **32** to review the result. For CLI-only use, run `sbm cert install`, then `sbm cert check`. [Certificate checks and renewal alerts](docs/USER_GUIDE.en.md#certificate-checks-and-renewal-alerts) · [Validation records](reports/PUBLIC_VALIDATION.md)
+**v3.8.1 adds automatic certificate repair and manual reissuance.** New installations run hourly checks. On existing hosts, update via **30 → 2**, then reopen `sbm` once or run `sbm cert install` from the CLI. Both paths leave routine renewal to sing-box.
+
+**Automatic repair is off by default.** With a managed ACME node in place, run **32 → 1** to check it. To opt in, choose **32 → 3** and enter `yes`. The manager backs up certificates and account data before repair. Switching certificates or rolling back may briefly interrupt sing-box connections. [Checks, reissuance and recovery](docs/USER_GUIDE.en.md#certificate-checks-and-renewal-alerts) · [Validation records](reports/PUBLIC_VALIDATION.md)
 
 Menu **31** still controls VPS access through a node. Review the exposure before applying. All node users can try to connect to services available on the VPS's public addresses. [Migration and rollback](docs/USER_GUIDE.en.md#manage-the-vps-through-a-node)
 
@@ -39,11 +41,11 @@ Already installed? Use **menu 30 → 2** or `sbm self-update github`. **Manager 
 | Configuration transactions | Confirmation, complete snapshots, validation, rollback on failure and interruption recovery |
 | Extensible protocols | Independent adapters and forms discovered from the running runtime's JSON Schema |
 | Operations | Logs, diagnostics, connection snapshots, certificate status and audit records |
-| Certificate monitoring | Hourly account, expiry and renewal checks with local logs and SSH login warnings |
+| Certificate management | Hourly checks, optional automatic repair, isolated reissuance, repair history and dedicated certificate backups and restores |
 | Drafts and paths | Resume, archive or permanently purge drafts; inspect actual paths in menu 29 |
 | Manager delivery | Public GitHub updates, SSH uploads, and manager rollback |
 
-The original 27 menu numbers remain unchanged. Additional entries are **28 protocol discovery**, **29 file locations**, **30 manager checks and updates**, **31 VPS access through a node**, and **32 certificate checks**. Installing or updating the manager does not change node configurations, restart sing-box, or control 3X-UI / Xray. Node changes and runtime changes are separate confirmed operations.
+The original 27 menu numbers remain unchanged. Additional entries are **28 protocol discovery**, **29 file locations**, **30 manager checks and updates**, **31 VPS access through a node**, and **32 certificate management**. Installing or updating the manager does not change node configurations, restart sing-box, or control 3X-UI / Xray. Node changes and runtime changes are separate confirmed operations.
 
 ## Built-in protocols
 
@@ -62,6 +64,8 @@ sbm paths                 # Locate runtime, configuration, drafts and backups
 sbm security status       # Review the egress configuration on disk
 sbm cert status           # Inspect the monitor and the latest result
 sbm cert check            # Check now without requesting renewal
+sbm cert history          # Review repair history
+sbm cert backups          # List dedicated certificate backups
 sbm self-update check     # Check release version and manager file digests
 sbm self-update github    # Update the manager
 ```
